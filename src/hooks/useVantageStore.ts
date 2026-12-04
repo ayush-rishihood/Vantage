@@ -3,18 +3,16 @@ import type { RealtimePostgresChangesPayload, Session } from '@supabase/supabase
 import {
   clearAccountLocalData,
   getOutboxMutations,
-  loadDemoUserId,
   loadReadTimestamps,
   loadSnapshot,
   queueOutboxMutation,
   removeOutboxMutation,
-  saveDemoUserId,
   saveRoomReadTimestamp,
   saveSnapshot,
   updateOutboxMutation,
   type CachedSnapshot,
 } from '../lib/offlineDb';
-import { SEED_SNAPSHOT } from '../lib/seedData';
+import { EMPTY_SNAPSHOT } from '../lib/seedData';
 import { ADMIN_EMAIL, isSupabaseConfigured, supabase } from '../lib/supabase';
 import type {
   ChatMessage,
@@ -38,16 +36,6 @@ import type {
   TaskPhase,
   TaskRoleType,
 } from '../types/vantage';
-
-const EMPTY_SNAPSHOT: CachedSnapshot = {
-  profiles: [],
-  projects: [],
-  tasks: [],
-  overrides: [],
-  channels: [],
-  ideas: [],
-  messages: [],
-};
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -673,9 +661,8 @@ async function executeRemoteMutation(mut: OutboxMutation): Promise<RemoteMutatio
 }
 
 export function useVantageStore() {
-  const initialSnapshot = isSupabaseConfigured ? EMPTY_SNAPSHOT : SEED_SNAPSHOT;
-  const [snapshot, setSnapshot] = useState<CachedSnapshot>(initialSnapshot);
-  const snapshotRef = useRef<CachedSnapshot>(initialSnapshot);
+  const [snapshot, setSnapshot] = useState<CachedSnapshot>(EMPTY_SNAPSHOT);
+  const snapshotRef = useRef<CachedSnapshot>(EMPTY_SNAPSHOT);
 
   const [session, setSession] = useState<Session | null>(null);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
@@ -983,8 +970,6 @@ export function useVantageStore() {
         await refreshOutboxCount();
 
         if (!isSupabaseConfigured || !supabase) {
-          const demoId = await loadDemoUserId();
-          if (active && demoId) updateCurrentUserId(demoId);
           return;
         }
 
@@ -1415,9 +1400,12 @@ export function useVantageStore() {
     [flushOutbox, nextMutationTimestamp, refreshOutboxCount, updateSnapshot]
   );
 
-  // Auth Actions
+  // Auth Actions (Production Google OAuth only)
   const signInWithGoogle = useCallback(async () => {
-    if (!isSupabaseConfigured || !supabase) return;
+    if (!isSupabaseConfigured || !supabase) {
+      setAuthError('Supabase is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in .env.');
+      return;
+    }
     setAuthError(null);
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
@@ -1428,18 +1416,7 @@ export function useVantageStore() {
     }
   }, []);
 
-  const signInDemo = useCallback(
-    async (userId: string) => {
-      setAuthError(null);
-      updateCurrentUserId(userId);
-      await saveDemoUserId(userId);
-      await saveSnapshot(snapshotRef.current);
-    },
-    [updateCurrentUserId]
-  );
-
   const signOut = useCallback(async () => {
-    await saveDemoUserId(null);
     if (isSupabaseConfigured && supabase) {
       await supabase.auth.signOut();
       await clearAccountLocalData();
@@ -2012,10 +1989,8 @@ export function useVantageStore() {
     isSupabaseConfigured,
     lastSyncError,
     authError,
-    demoProfiles: snapshot.profiles,
     readTimestamps,
     signInWithGoogle,
-    signInDemo,
     signOut,
     refresh,
     updateMyProfile,
