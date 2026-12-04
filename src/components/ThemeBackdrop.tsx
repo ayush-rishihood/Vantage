@@ -5,76 +5,154 @@ interface ThemeBackdropProps {
   theme: ThemeMode;
 }
 
-interface LiquidPlume {
-  cx: number;
-  cy: number;
-  baseRadius: number;
-  angle: number;
-  angularSpeed: number;
-  driftX: number;
-  driftY: number;
+interface Point {
+  x: number;
+  y: number;
+}
+
+interface GlassShard {
+  id: number;
+  seed: Point;
+  centroid: Point;
+  vertices: Point[];
+  localVertices: Point[];
+  tiltAngle: number;
   phase: number;
-  color: string;
-  alpha: number;
-  lobes: number;
+  driftVec: Point;
+  rotDir: number;
+  tintMix: number;
 }
 
-interface IceCrack {
-  points: { x: number; y: number }[];
-  branches: { startIdx: number; pts: { x: number; y: number }[] }[];
-  progress: number; // 0 -> 1 (fracture) -> 2 (repair/fade)
+interface FractureWave {
+  x: number;
+  y: number;
+  radius: number;
+  maxRadius: number;
   speed: number;
-  delay: number;
+  bandWidth: number;
+  intensity: number;
 }
 
-function generateCrack(width: number, height: number): IceCrack {
-  const startX = width * (0.12 + Math.random() * 0.76);
-  const startY = height * (0.12 + Math.random() * 0.76);
-  let angle = Math.random() * Math.PI * 2;
-  const segCount = 6 + Math.floor(Math.random() * 5);
-  const points: { x: number; y: number }[] = [{ x: startX, y: startY }];
+/**
+ * Clips a convex polygon against the half-plane closer to `a` than `b`
+ * (perpendicular bisector between Voronoi seeds `a` and `b`).
+ */
+function clipPolygonByBisector(poly: Point[], a: Point, b: Point): Point[] {
+  if (poly.length === 0) return poly;
+  const mx = (a.x + b.x) * 0.5;
+  const my = (a.y + b.y) * 0.5;
+  const nx = b.x - a.x;
+  const ny = b.y - a.y;
 
-  let cx = startX;
-  let cy = startY;
-  for (let i = 0; i < segCount; i++) {
-    angle += (Math.random() - 0.5) * 0.65;
-    const len = 24 + Math.random() * 36;
-    cx += Math.cos(angle) * len;
-    cy += Math.sin(angle) * len;
-    points.push({ x: cx, y: cy });
-  }
+  const isInside = (p: Point) => (p.x - mx) * nx + (p.y - my) * ny <= 0;
 
-  const branches: { startIdx: number; pts: { x: number; y: number }[] }[] = [];
-  for (let b = 0; b < 2; b++) {
-    const startIdx = 1 + Math.floor(Math.random() * Math.max(1, points.length - 2));
-    const origin = points[startIdx];
-    let bAngle = angle + (b === 0 ? 0.65 : -0.7);
-    const bPts = [{ x: origin.x, y: origin.y }];
-    let bx = origin.x;
-    let by = origin.y;
-    for (let j = 0; j < 3; j++) {
-      bAngle += (Math.random() - 0.5) * 0.45;
-      const len = 18 + Math.random() * 24;
-      bx += Math.cos(bAngle) * len;
-      by += Math.sin(bAngle) * len;
-      bPts.push({ x: bx, y: by });
+  const intersect = (p1: Point, p2: Point): Point => {
+    const dx = p2.x - p1.x;
+    const dy = p2.y - p1.y;
+    const denom = dx * nx + dy * ny;
+    if (Math.abs(denom) < 1e-6) return p1;
+    const t = ((mx - p1.x) * nx + (my - p1.y) * ny) / denom;
+    return { x: p1.x + dx * t, y: p1.y + dy * t };
+  };
+
+  const out: Point[] = [];
+  for (let i = 0; i < poly.length; i++) {
+    const curr = poly[i];
+    const prev = poly[(i + poly.length - 1) % poly.length];
+    const currIn = isInside(curr);
+    const prevIn = isInside(prev);
+    if (currIn) {
+      if (!prevIn) out.push(intersect(prev, curr));
+      out.push(curr);
+    } else if (prevIn) {
+      out.push(intersect(prev, curr));
     }
-    branches.push({ startIdx, pts: bPts });
+  }
+  return out;
+}
+
+function buildVoronoiShards(width: number, height: number): GlassShard[] {
+  const cols = width < 640 ? 4 : width < 1100 ? 6 : 7;
+  const rows = height < 640 ? 4 : 5;
+  const cellW = width / cols;
+  const cellH = height / rows;
+
+  const seeds: Point[] = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      seeds.push({
+        x: (c + 0.18 + Math.random() * 0.64) * cellW,
+        y: (r + 0.18 + Math.random() * 0.64) * cellH,
+      });
+    }
   }
 
+  const pad = 24;
+  const bounds: Point[] = [
+    { x: -pad, y: -pad },
+    { x: width + pad, y: -pad },
+    { x: width + pad, y: height + pad },
+    { x: -pad, y: height + pad },
+  ];
+
+  const shards: GlassShard[] = [];
+  for (let i = 0; i < seeds.length; i++) {
+    const s = seeds[i];
+    let poly = bounds;
+    for (let j = 0; j < seeds.length; j++) {
+      if (i === j) continue;
+      poly = clipPolygonByBisector(poly, s, seeds[j]);
+      if (poly.length < 3) break;
+    }
+    if (poly.length < 3) continue;
+
+    let cx = 0;
+    let cy = 0;
+    for (const p of poly) {
+      cx += p.x;
+      cy += p.y;
+    }
+    cx /= poly.length;
+    cy /= poly.length;
+
+    const localVertices = poly.map((p) => ({ x: p.x - cx, y: p.y - cy }));
+    const angle = Math.atan2(cy - height * 0.5, cx - width * 0.5);
+
+    shards.push({
+      id: i,
+      seed: s,
+      centroid: { x: cx, y: cy },
+      vertices: poly,
+      localVertices,
+      tiltAngle: Math.random() * Math.PI * 2,
+      phase: Math.random() * Math.PI * 2,
+      driftVec: { x: Math.cos(angle), y: Math.sin(angle) },
+      rotDir: Math.random() > 0.5 ? 1 : -1,
+      tintMix: Math.random(),
+    });
+  }
+  return shards;
+}
+
+function createFractureWave(width: number, height: number, x?: number, y?: number): FractureWave {
+  const ox = x ?? width * (0.15 + Math.random() * 0.7);
+  const oy = y ?? height * (0.15 + Math.random() * 0.7);
   return {
-    points,
-    branches,
-    progress: 0,
-    speed: 0.0022 + Math.random() * 0.0014,
-    delay: Math.floor(Math.random() * 140),
+    x: ox,
+    y: oy,
+    radius: 0,
+    maxRadius: Math.hypot(width, height) * 0.92,
+    speed: 3.1 + Math.random() * 1.4,
+    bandWidth: Math.min(width, height) * 0.24,
+    intensity: 1,
   };
 }
 
 /**
  * Full-viewport GPU-isolated HTML5 <canvas> backdrop:
- * - "sumi" (Glacier Glass): Pale blue liquid plumes + calm ice fracture & repair cracks + subtle pointer ripple
- * - "portal" (Obsidian Lava): Volcanic #05060B base + slow magma currents (crimson, ember, violet, indigo) + Vantage V watermark
+ * Frosted Voronoi Glass Mosaic with dynamic breaking & self-repairing waves.
+ * - "sumi": Ice-white & pale glacier-blue bevelled glass plates
+ * - "portal": Smoked obsidian-slate glass plates with sapphire/ember seam luminescence
  */
 export const ThemeBackdrop: React.FC<ThemeBackdropProps> = ({ theme }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -92,11 +170,22 @@ export const ThemeBackdrop: React.FC<ThemeBackdropProps> = ({ theme }) => {
     let animId: number | null = null;
     let width = window.innerWidth;
     let height = window.innerHeight;
+    let shards = buildVoronoiShards(width, height);
     let pointerX = width * 0.5;
-    let pointerY = height * 0.5;
+    let pointerY = height * 0.45;
     let smoothX = pointerX;
     let smoothY = pointerY;
-    let rippleAlpha = 0;
+    let pointerGlow = 0;
+
+    const waves: FractureWave[] = prefersReducedMotion
+      ? []
+      : [
+          createFractureWave(width, height, width * 0.35, height * 0.4),
+          {
+            ...createFractureWave(width, height, width * 0.72, height * 0.65),
+            radius: Math.min(width, height) * 0.35,
+          },
+        ];
 
     const syncSize = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -105,243 +194,196 @@ export const ThemeBackdrop: React.FC<ThemeBackdropProps> = ({ theme }) => {
       canvas.width = Math.floor(width * dpr);
       canvas.height = Math.floor(height * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      shards = buildVoronoiShards(width, height);
     };
     syncSize();
     window.addEventListener('resize', syncSize);
 
+    let lastWaveFromPointer = 0;
     const onPointerMove = (e: PointerEvent) => {
       pointerX = e.clientX;
       pointerY = e.clientY;
-      rippleAlpha = Math.min(0.18, rippleAlpha + 0.04);
+      pointerGlow = Math.min(1, pointerGlow + 0.25);
     };
+    const onPointerDown = (e: PointerEvent) => {
+      const now = performance.now();
+      if (!prefersReducedMotion && now - lastWaveFromPointer > 450) {
+        lastWaveFromPointer = now;
+        waves.push(createFractureWave(width, height, e.clientX, e.clientY));
+        if (waves.length > 4) waves.shift();
+      }
+    };
+
     if (!prefersReducedMotion) {
       window.addEventListener('pointermove', onPointerMove, { passive: true });
+      window.addEventListener('pointerdown', onPointerDown, { passive: true });
     }
-
-    const glacierPalette = [
-      'rgba(219, 234, 254, 1)',
-      'rgba(147, 197, 253, 1)',
-      'rgba(96, 165, 250, 1)',
-      'rgba(59, 130, 246, 1)',
-      'rgba(29, 78, 216, 1)',
-    ];
-
-    const lavaPalette = [
-      'rgba(159, 18, 57, 1)',   // deep crimson
-      'rgba(194, 65, 12, 1)',   // ember orange
-      'rgba(109, 40, 217, 1)',  // muted violet
-      'rgba(55, 48, 163, 1)',   // deep indigo
-      'rgba(37, 99, 235, 1)',   // cool obsidian edge blue
-    ];
-
-    const plumes: LiquidPlume[] = Array.from({ length: 8 }, (_, idx) => ({
-      cx: ((idx % 4) + 0.5) * (width / 4),
-      cy: (Math.floor(idx / 4) + 0.5) * (height / 2),
-      baseRadius: Math.min(width, height) * (0.2 + (idx % 3) * 0.07),
-      angle: (idx * Math.PI) / 4,
-      angularSpeed: (idx % 2 === 0 ? 1 : -1) * (0.0018 + (idx % 3) * 0.0007),
-      driftX: (Math.random() - 0.5) * 0.2,
-      driftY: (Math.random() - 0.5) * 0.16,
-      phase: idx * 1.15,
-      color:
-        theme === 'sumi'
-          ? glacierPalette[idx % glacierPalette.length]
-          : lavaPalette[idx % lavaPalette.length],
-      alpha: theme === 'sumi' ? 0.075 + (idx % 3) * 0.035 : 0.09 + (idx % 3) * 0.035,
-      lobes: 3 + (idx % 3),
-    }));
-
-    const cracks: IceCrack[] =
-      theme === 'sumi'
-        ? Array.from({ length: 5 }, (_, i) => {
-            const c = generateCrack(width, height);
-            c.progress = prefersReducedMotion ? 0.75 : i * 0.35;
-            c.delay = prefersReducedMotion ? 0 : i * 40;
-            return c;
-          })
-        : [];
-
-    const drawPartialPolyline = (
-      pts: { x: number; y: number }[],
-      ratio: number,
-      reverseFromStart: boolean
-    ) => {
-      if (pts.length < 2 || ratio <= 0) return;
-      const totalSegs = pts.length - 1;
-      const clamped = Math.max(0, Math.min(1, ratio));
-
-      ctx.beginPath();
-      if (!reverseFromStart) {
-        const exact = clamped * totalSegs;
-        const fullSegs = Math.floor(exact);
-        const rem = exact - fullSegs;
-        ctx.moveTo(pts[0].x, pts[0].y);
-        for (let i = 1; i <= fullSegs; i++) {
-          ctx.lineTo(pts[i].x, pts[i].y);
-        }
-        if (fullSegs < totalSegs && rem > 0) {
-          const p0 = pts[fullSegs];
-          const p1 = pts[fullSegs + 1];
-          ctx.lineTo(p0.x + (p1.x - p0.x) * rem, p0.y + (p1.y - p0.y) * rem);
-        }
-      } else {
-        // Repairing: fades from tip back toward origin smoothly
-        const exact = clamped * totalSegs;
-        const fullSegs = Math.floor(exact);
-        const rem = exact - fullSegs;
-        ctx.moveTo(pts[0].x, pts[0].y);
-        for (let i = 1; i <= fullSegs; i++) {
-          ctx.lineTo(pts[i].x, pts[i].y);
-        }
-        if (fullSegs < totalSegs && rem > 0) {
-          const p0 = pts[fullSegs];
-          const p1 = pts[fullSegs + 1];
-          ctx.lineTo(p0.x + (p1.x - p0.x) * rem, p0.y + (p1.y - p0.y) * rem);
-        }
-      }
-      ctx.stroke();
-    };
 
     let tick = 0;
 
     const drawFrame = () => {
-      ctx.clearRect(0, 0, width, height);
+      const isDark = theme === 'portal';
+
+      // Base luminous under-layer (visible through seams when glass breaks)
+      const baseGrad = ctx.createLinearGradient(0, 0, width, height);
+      if (isDark) {
+        baseGrad.addColorStop(0, '#040711');
+        baseGrad.addColorStop(0.5, '#091124');
+        baseGrad.addColorStop(1, '#060914');
+      } else {
+        baseGrad.addColorStop(0, '#e3efff');
+        baseGrad.addColorStop(0.5, '#f2f7ff');
+        baseGrad.addColorStop(1, '#dcebff');
+      }
+      ctx.fillStyle = baseGrad;
+      ctx.fillRect(0, 0, width, height);
 
       if (!prefersReducedMotion) {
-        smoothX += (pointerX - smoothX) * 0.05;
-        smoothY += (pointerY - smoothY) * 0.05;
-        rippleAlpha *= 0.96;
+        smoothX += (pointerX - smoothX) * 0.07;
+        smoothY += (pointerY - smoothY) * 0.07;
+        pointerGlow *= 0.96;
+
+        // Advance fracture-and-repair waves
+        for (let i = waves.length - 1; i >= 0; i--) {
+          waves[i].radius += waves[i].speed;
+          if (waves[i].radius > waves[i].maxRadius + waves[i].bandWidth) {
+            waves.splice(i, 1);
+          }
+        }
+        if (waves.length < 2 && tick % 160 === 0) {
+          waves.push(createFractureWave(width, height));
+        }
       }
 
-      const parallaxX = prefersReducedMotion ? 0 : (smoothX / Math.max(1, width) - 0.5) * 16;
-      const parallaxY = prefersReducedMotion ? 0 : (smoothY / Math.max(1, height) - 0.5) * 16;
+      // Soft ambient light behind glass
+      const ambGrad = ctx.createRadialGradient(
+        smoothX,
+        smoothY,
+        12,
+        smoothX,
+        smoothY,
+        Math.max(width, height) * 0.48
+      );
+      if (isDark) {
+        ambGrad.addColorStop(0, `rgba(59, 130, 246, ${0.22 + pointerGlow * 0.14})`);
+        ambGrad.addColorStop(0.5, 'rgba(99, 102, 241, 0.08)');
+        ambGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      } else {
+        ambGrad.addColorStop(0, `rgba(255, 255, 255, ${0.9 + pointerGlow * 0.1})`);
+        ambGrad.addColorStop(0.45, 'rgba(147, 197, 253, 0.35)');
+        ambGrad.addColorStop(1, 'rgba(191, 219, 254, 0)');
+      }
+      ctx.fillStyle = ambGrad;
+      ctx.fillRect(0, 0, width, height);
 
-      // 1. Liquid / Magma Plumes
-      for (const s of plumes) {
+      // Draw each Voronoi glass plate with break -> drift -> heal motion
+      for (const shard of shards) {
+        let breakAmount = 0;
+        let healGlint = 0;
+        let pushX = 0;
+        let pushY = 0;
+
         if (!prefersReducedMotion) {
-          s.angle += s.angularSpeed;
-          s.phase += 0.006;
-          s.cx += s.driftX + Math.sin(s.phase) * 0.22;
-          s.cy += s.driftY + Math.cos(s.phase * 0.8) * 0.2;
+          for (const w of waves) {
+            const dx = shard.centroid.x - w.x;
+            const dy = shard.centroid.y - w.y;
+            const dist = Math.hypot(dx, dy);
+            const delta = dist - w.radius;
 
-          if (s.cx < -s.baseRadius) s.cx = width + s.baseRadius;
-          if (s.cx > width + s.baseRadius) s.cx = -s.baseRadius;
-          if (s.cy < -s.baseRadius) s.cy = height + s.baseRadius;
-          if (s.cy > height + s.baseRadius) s.cy = -s.baseRadius;
+            // Active break & repair envelope around wave front
+            if (Math.abs(delta) < w.bandWidth) {
+              const norm = Math.cos((delta / w.bandWidth) * (Math.PI * 0.5));
+              const energy = Math.max(0, norm * norm) * w.intensity;
+              if (energy > breakAmount) {
+                breakAmount = energy;
+                const inv = dist > 1 ? 1 / dist : 0;
+                pushX = dx * inv;
+                pushY = dy * inv;
+              }
+              // Trailing edge = healing shimmer
+              if (delta < -w.bandWidth * 0.25) {
+                healGlint = Math.max(healGlint, energy * 1.15);
+              }
+            }
+          }
+
+          // Pointer proximity gently fractures/tilts nearby glass
+          const pdx = shard.centroid.x - smoothX;
+          const pdy = shard.centroid.y - smoothY;
+          const pDist = Math.hypot(pdx, pdy);
+          const pRange = 170;
+          if (pDist < pRange) {
+            const pFactor = (1 - pDist / pRange) * (0.28 + pointerGlow * 0.45);
+            if (pFactor > breakAmount) {
+              breakAmount = pFactor;
+              const inv = pDist > 1 ? 1 / pDist : 0;
+              pushX = pdx * inv;
+              pushY = pdy * inv;
+            }
+          }
         }
 
-        const r = s.baseRadius * (1 + Math.sin(s.phase * 0.65) * 0.09);
+        const breathe = prefersReducedMotion ? 0 : Math.sin(tick * 0.015 + shard.phase) * 0.5;
+        const scale = 1 - breakAmount * 0.055;
+        const offsetX = pushX * breakAmount * 9;
+        const offsetY = pushY * breakAmount * 9 + breathe;
+        const rot = shard.rotDir * breakAmount * 0.028;
 
         ctx.save();
-        ctx.translate(s.cx + parallaxX * 0.5, s.cy + parallaxY * 0.5);
-        ctx.rotate(s.angle);
+        ctx.translate(shard.centroid.x + offsetX, shard.centroid.y + offsetY);
+        ctx.rotate(rot);
+        ctx.scale(scale, scale);
 
-        const grad = ctx.createRadialGradient(0, 0, r * 0.08, 0, 0, r * 1.25);
-        grad.addColorStop(0, s.color.replace(', 1)', `, ${s.alpha})`));
-        grad.addColorStop(0.55, s.color.replace(', 1)', `, ${s.alpha * 0.45})`));
-        grad.addColorStop(1, s.color.replace(', 1)', ', 0)'));
-
-        ctx.fillStyle = grad;
         ctx.beginPath();
-        const steps = 42;
-        for (let i = 0; i <= steps; i++) {
-          const theta = (i / steps) * Math.PI * 2;
-          const wave =
-            1 +
-            0.18 * Math.sin(theta * s.lobes + s.phase) +
-            0.08 * Math.cos(theta * (s.lobes + 2) - s.phase * 1.2);
-          const px = Math.cos(theta) * r * wave;
-          const py = Math.sin(theta) * r * wave * 0.85;
-          if (i === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
+        const lv = shard.localVertices;
+        ctx.moveTo(lv[0].x, lv[0].y);
+        for (let k = 1; k < lv.length; k++) {
+          ctx.lineTo(lv[k].x, lv[k].y);
         }
         ctx.closePath();
+
+        // Frosted bevelled glass fill
+        const angle = shard.tiltAngle + (prefersReducedMotion ? 0 : tick * 0.002 * shard.rotDir);
+        const gx = Math.cos(angle) * 90;
+        const gy = Math.sin(angle) * 90;
+        const plateGrad = ctx.createLinearGradient(-gx, -gy, gx, gy);
+
+        if (isDark) {
+          const baseAlpha = 0.72 + shard.tintMix * 0.14;
+          plateGrad.addColorStop(0, `rgba(22, 30, 52, ${baseAlpha})`);
+          plateGrad.addColorStop(0.55, `rgba(13, 18, 34, ${baseAlpha})`);
+          plateGrad.addColorStop(1, `rgba(30, 41, 72, ${baseAlpha * 0.92})`);
+        } else {
+          const sheen = 0.78 + shard.tintMix * 0.16;
+          plateGrad.addColorStop(0, `rgba(255, 255, 255, ${sheen})`);
+          plateGrad.addColorStop(0.52, `rgba(236, 245, 255, ${sheen * 0.92})`);
+          plateGrad.addColorStop(1, `rgba(205, 226, 252, ${sheen * 0.88})`);
+        }
+        ctx.fillStyle = plateGrad;
         ctx.fill();
-        ctx.restore();
-      }
 
-      // 2. Light Mode: Glacier Glass Ice Fracture & Repair
-      if (theme === 'sumi') {
-        for (let i = 0; i < cracks.length; i++) {
-          const c = cracks[i];
-          if (!prefersReducedMotion) {
-            if (c.delay > 0) {
-              c.delay -= 1;
-              continue;
-            }
-            c.progress += c.speed;
-            if (c.progress >= 2.15) {
-              cracks[i] = generateCrack(width, height);
-              continue;
-            }
-          }
+        // Outer glass bevel + fracture luminescence
+        ctx.lineJoin = 'round';
+        if (isDark) {
+          ctx.strokeStyle = `rgba(147, 197, 253, ${0.14 + breakAmount * 0.45 + healGlint * 0.3})`;
+          ctx.lineWidth = 1.2 + breakAmount * 1.4;
+          ctx.stroke();
 
-          const isRepairing = c.progress > 1;
-          const drawRatio = isRepairing ? Math.max(0, 2 - c.progress) : Math.min(1, c.progress);
-          const fade = isRepairing ? Math.max(0, 2 - c.progress) : Math.min(1, c.progress * 2);
+          ctx.strokeStyle = `rgba(255, 255, 255, ${0.06 + healGlint * 0.25})`;
+          ctx.lineWidth = 0.7;
+          ctx.stroke();
+        } else {
+          // Soft blue shadow bevel
+          ctx.strokeStyle = `rgba(148, 184, 232, ${0.42 + breakAmount * 0.38})`;
+          ctx.lineWidth = 1.8 + breakAmount * 1.6;
+          ctx.stroke();
 
-          if (drawRatio <= 0 || fade <= 0.01) continue;
-
-          ctx.save();
-          ctx.translate(parallaxX * 0.25, parallaxY * 0.25);
-          ctx.lineCap = 'round';
-          ctx.lineJoin = 'round';
-
-          // Icy specular edge highlight
-          ctx.strokeStyle = `rgba(147, 197, 253, ${0.42 * fade})`;
-          ctx.lineWidth = 2.2;
-          drawPartialPolyline(c.points, drawRatio, isRepairing);
-
-          // Crisp glass fracture hairline
-          ctx.strokeStyle = `rgba(37, 99, 235, ${0.22 * fade})`;
-          ctx.lineWidth = 0.9;
-          drawPartialPolyline(c.points, drawRatio, isRepairing);
-
-          for (const br of c.branches) {
-            const branchRatio = Math.max(0, (drawRatio - br.startIdx / c.points.length) * 1.5);
-            if (branchRatio > 0) {
-              ctx.strokeStyle = `rgba(147, 197, 253, ${0.32 * fade})`;
-              ctx.lineWidth = 1.4;
-              drawPartialPolyline(br.pts, Math.min(1, branchRatio), isRepairing);
-            }
-          }
-          ctx.restore();
+          // Crisp white specular edge
+          ctx.strokeStyle = `rgba(255, 255, 255, ${0.88 + healGlint * 0.12})`;
+          ctx.lineWidth = 1.05;
+          ctx.stroke();
         }
 
-        // Subtle localized pointer refraction ripple
-        if (!prefersReducedMotion && rippleAlpha > 0.01) {
-          const rg = ctx.createRadialGradient(smoothX, smoothY, 4, smoothX, smoothY, 120);
-          rg.addColorStop(0, `rgba(96, 165, 250, ${rippleAlpha * 0.45})`);
-          rg.addColorStop(1, 'rgba(96, 165, 250, 0)');
-          ctx.fillStyle = rg;
-          ctx.beginPath();
-          ctx.arc(smoothX, smoothY, 120, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-
-      // 3. Dark Mode: Obsidian Lava subtle refracted ring
-      if (theme === 'portal') {
-        const cx = width * 0.5 + parallaxX * 0.3;
-        const cy = height * 0.48 + parallaxY * 0.3;
-        const portalR = Math.min(width, height) * 0.31;
-
-        ctx.save();
-        ctx.translate(cx, cy);
-        ctx.rotate(tick * 0.0018);
-        ctx.strokeStyle = 'rgba(96, 165, 250, 0.1)';
-        ctx.lineWidth = 1.3;
-        ctx.setLineDash([20, 14]);
-        ctx.beginPath();
-        ctx.arc(0, 0, portalR, 0, Math.PI * 2);
-        ctx.stroke();
-
-        ctx.rotate(-tick * 0.003);
-        ctx.strokeStyle = 'rgba(194, 65, 12, 0.11)';
-        ctx.setLineDash([10, 18]);
-        ctx.beginPath();
-        ctx.arc(0, 0, portalR * 0.78, 0, Math.PI * 2);
-        ctx.stroke();
         ctx.restore();
       }
 
@@ -374,6 +416,7 @@ export const ThemeBackdrop: React.FC<ThemeBackdropProps> = ({ theme }) => {
     return () => {
       window.removeEventListener('resize', syncSize);
       window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       if (animId !== null) cancelAnimationFrame(animId);
     };
@@ -386,31 +429,6 @@ export const ThemeBackdrop: React.FC<ThemeBackdropProps> = ({ theme }) => {
         data-testid="vantage-ink-canvas"
         className="absolute inset-0 h-full w-full"
       />
-
-      {theme === 'portal' && (
-        <>
-          <div
-            className="absolute inset-0 opacity-[0.03]"
-            style={{
-              backgroundImage:
-                'linear-gradient(to right, #94a3b8 1px, transparent 1px), linear-gradient(to bottom, #94a3b8 1px, transparent 1px)',
-              backgroundSize: '48px 48px',
-            }}
-          />
-          <div className="absolute inset-0 flex items-center justify-center opacity-[0.08]">
-            <svg
-              width="240"
-              height="240"
-              viewBox="0 0 120 120"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
-            >
-              <path d="M14 22L54 40L39 46L62 88L50 100L14 22Z" fill="#F8FAFC" />
-              <path d="M106 22L66 40L81 46L58 88L69 79L106 22Z" fill="#60A5FA" />
-            </svg>
-          </div>
-        </>
-      )}
     </div>
   );
 };
