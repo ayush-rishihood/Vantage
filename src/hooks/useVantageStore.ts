@@ -512,6 +512,15 @@ async function executeRemoteMutation(mut: OutboxMutation): Promise<RemoteMutatio
       case 'create_project': {
         return client.from('projects').insert(mut.payload.project);
       }
+      case 'update_project': {
+        return client
+          .from('projects')
+          .update(mut.payload.updates)
+          .eq('id', mut.payload.id);
+      }
+      case 'delete_project': {
+        return client.from('projects').delete().eq('id', mut.payload.id);
+      }
       case 'update_project_status': {
         return client
           .from('projects')
@@ -1509,6 +1518,7 @@ export function useVantageStore() {
 
   const updateProjectStatus = useCallback(
     async (projectId: string, status: ProjectStatus) => {
+      if (!isAdmin) return;
       if (!snapshotRef.current.projects.some((p) => p.id === projectId)) return;
       const updated_at = new Date().toISOString();
       updateSnapshot((prev) => ({
@@ -1524,7 +1534,68 @@ export function useVantageStore() {
         updated_at,
       });
     },
-    [updateSnapshot, dispatchMutation]
+    [isAdmin, updateSnapshot, dispatchMutation]
+  );
+
+  const updateProject = useCallback(
+    async (
+      projectId: string,
+      updates: {
+        title?: string;
+        tagline?: string;
+        description?: string;
+        status?: ProjectStatus;
+        live_url?: string;
+        repo_url?: string;
+        demo_url?: string;
+        tech_stack?: string[];
+      }
+    ): Promise<boolean> => {
+      if (!isAdmin) return false;
+      if (!snapshotRef.current.projects.some((p) => p.id === projectId)) return false;
+      const updated_at = new Date().toISOString();
+      const sanitized = {
+        ...(updates.title !== undefined ? { title: updates.title.trim() } : {}),
+        ...(updates.tagline !== undefined ? { tagline: updates.tagline.trim() } : {}),
+        ...(updates.description !== undefined ? { description: updates.description.trim() } : {}),
+        ...(updates.status !== undefined ? { status: updates.status } : {}),
+        ...(updates.live_url !== undefined ? { live_url: updates.live_url.trim() } : {}),
+        ...(updates.repo_url !== undefined ? { repo_url: updates.repo_url.trim() } : {}),
+        ...(updates.demo_url !== undefined ? { demo_url: updates.demo_url.trim() } : {}),
+        ...(updates.tech_stack !== undefined ? { tech_stack: updates.tech_stack } : {}),
+        updated_at,
+      };
+      if (sanitized.title !== undefined && !sanitized.title) return false;
+
+      updateSnapshot((prev) => ({
+        ...prev,
+        projects: prev.projects.map((p) =>
+          p.id === projectId ? { ...p, ...sanitized } : p
+        ),
+      }));
+
+      await dispatchMutation('update_project', { id: projectId, updates: sanitized });
+      return true;
+    },
+    [isAdmin, updateSnapshot, dispatchMutation]
+  );
+
+  const deleteProject = useCallback(
+    async (projectId: string): Promise<boolean> => {
+      if (!isAdmin) return false;
+      if (!snapshotRef.current.projects.some((p) => p.id === projectId)) return false;
+
+      updateSnapshot((prev) => ({
+        ...prev,
+        projects: prev.projects.filter((p) => p.id !== projectId),
+        tasks: prev.tasks.filter((t) => t.project_id !== projectId),
+        overrides: prev.overrides.filter((o) => o.project_id !== projectId),
+      }));
+
+      await dispatchMutation('delete_project', { id: projectId });
+      return true;
+    },
+    [isAdmin, updateSnapshot, dispatchMutation]
   );
 
   const addProjectTask = useCallback(
@@ -2067,6 +2138,8 @@ export function useVantageStore() {
     refresh,
     updateMyProfile,
     createProject,
+    updateProject,
+    deleteProject,
     updateProjectStatus,
     addProjectTask,
     createTask: addProjectTask,

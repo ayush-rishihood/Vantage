@@ -59,6 +59,8 @@ export function App() {
     signOut,
     updateMyProfile,
     createProject,
+    updateProject,
+    deleteProject,
     addProjectTask,
     toggleProjectTask,
     verifyProjectTask,
@@ -234,6 +236,8 @@ export function App() {
               isAdmin={isAdmin}
               initialProjectId={focusedProjectId}
               onCreateProject={createProject}
+              onUpdateProject={updateProject}
+              onDeleteProject={deleteProject}
               onAddTask={addProjectTask}
               onToggleTask={toggleProjectTask}
               onVerifyTask={verifyProjectTask}

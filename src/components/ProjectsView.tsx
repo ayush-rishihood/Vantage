@@ -7,14 +7,17 @@ import {
   GitBranch,
   Lightbulb,
   MessageSquare,
+  Pencil,
   Plus,
   Rocket,
   ShieldCheck,
   Sliders,
   Sparkles,
+  Trash2,
   X,
 } from 'lucide-react';
 import { ENABLE_CHAT } from '../lib/supabase';
+import { ConfirmDialog } from './ui/ConfirmDialog';
 import {
   calculateProjectContributions,
   calculateProjectProgress,
@@ -25,6 +28,7 @@ import type {
   IdeaChannel,
   Profile,
   Project,
+  ProjectStatus,
   ProjectTask,
   TaskPhase,
   TaskRoleType,
@@ -48,6 +52,19 @@ interface ProjectsViewProps {
     repo_url?: string;
     tech_stack: string[];
   }) => Promise<unknown>;
+  onUpdateProject?: (
+    projectId: string,
+    updates: {
+      title?: string;
+      tagline?: string;
+      description?: string;
+      status?: ProjectStatus;
+      live_url?: string;
+      repo_url?: string;
+      tech_stack?: string[];
+    }
+  ) => Promise<boolean>;
+  onDeleteProject?: (projectId: string) => Promise<boolean>;
   onAddTask: (input: {
     project_id: string;
     phase: TaskPhase;
@@ -102,6 +119,8 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   isAdmin,
   initialProjectId,
   onCreateProject,
+  onUpdateProject,
+  onDeleteProject,
   onAddTask,
   onToggleTask,
   onVerifyTask,
@@ -129,6 +148,17 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   const [pLive, setPLive] = useState('');
   const [pRepo, setPRepo] = useState('');
   const [pStack, setPStack] = useState('TypeScript, React, Supabase');
+
+  // Edit / Delete project (Founder/Admin only)
+  const [editingProject, setEditingProject] = useState<Project | null>(null);
+  const [eTitle, setETitle] = useState('');
+  const [eTagline, setETagline] = useState('');
+  const [eDesc, setEDesc] = useState('');
+  const [eStatus, setEStatus] = useState<ProjectStatus>('in_progress');
+  const [eLive, setELive] = useState('');
+  const [eRepo, setERepo] = useState('');
+  const [eStack, setEStack] = useState('');
+  const [deletingProject, setDeletingProject] = useState<Project | null>(null);
 
   // New task form
   const [tTitle, setTTitle] = useState('');
@@ -333,7 +363,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                         {activeProject.tagline}
                       </p>
                     </div>
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       {activeProject.live_url && (
                         <a
                           href={activeProject.live_url}
@@ -353,6 +383,37 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                         >
                           <GitBranch className="h-3 w-3" /> Repo
                         </a>
+                      )}
+                      {isAdmin && onUpdateProject && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingProject(activeProject);
+                            setETitle(activeProject.title);
+                            setETagline(activeProject.tagline || '');
+                            setEDesc(activeProject.description || '');
+                            setEStatus(activeProject.status);
+                            setELive(activeProject.live_url || '');
+                            setERepo(activeProject.repo_url || '');
+                            setEStack(activeProject.tech_stack.join(', '));
+                          }}
+                          title="Edit project"
+                          aria-label="Edit project"
+                          className="inline-flex items-center gap-1 rounded-xl border border-[var(--border)] px-2.5 py-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:border-[var(--border-strong)]"
+                        >
+                          <Pencil className="h-3 w-3" /> Edit
+                        </button>
+                      )}
+                      {isAdmin && onDeleteProject && (
+                        <button
+                          type="button"
+                          onClick={() => setDeletingProject(activeProject)}
+                          title="Delete project"
+                          aria-label="Delete project"
+                          className="inline-flex items-center gap-1 rounded-xl border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-xs font-semibold text-rose-400 hover:bg-rose-500/20"
+                        >
+                          <Trash2 className="h-3 w-3" /> Delete
+                        </button>
                       )}
                     </div>
                   </div>
@@ -959,6 +1020,144 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
           </form>
         </div>
       )}
+
+      {/* Edit Project Modal (Founder/Admin only) */}
+      {isAdmin && editingProject && onUpdateProject && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!eTitle.trim()) return;
+              const ok = await onUpdateProject(editingProject.id, {
+                title: eTitle.trim(),
+                tagline: eTagline.trim(),
+                description: eDesc.trim(),
+                status: eStatus,
+                live_url: eLive.trim(),
+                repo_url: eRepo.trim(),
+                tech_stack: eStack
+                  .split(',')
+                  .map((s) => s.trim())
+                  .filter(Boolean),
+              });
+              if (ok) setEditingProject(null);
+            }}
+            className="vantage-card w-full max-w-lg rounded-3xl p-6 space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-lg font-bold">Edit Project</h2>
+              <button
+                type="button"
+                onClick={() => setEditingProject(null)}
+                aria-label="Close edit project modal"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <input
+              required
+              value={eTitle}
+              onChange={(e) => setETitle(e.target.value)}
+              placeholder="Project title"
+              className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3.5 py-2.5 text-sm outline-none"
+            />
+            <input
+              value={eTagline}
+              onChange={(e) => setETagline(e.target.value)}
+              placeholder="One-line value proposition"
+              className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3.5 py-2.5 text-sm outline-none"
+            />
+            <select
+              value={eStatus}
+              onChange={(e) => setEStatus(e.target.value as ProjectStatus)}
+              className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3.5 py-2.5 text-xs"
+            >
+              <option value="idea">Idea</option>
+              <option value="in_progress">In Progress</option>
+              <option value="beta">Beta</option>
+              <option value="shipped">Shipped</option>
+            </select>
+            <textarea
+              rows={3}
+              value={eDesc}
+              onChange={(e) => setEDesc(e.target.value)}
+              placeholder="What are we shipping and why?"
+              className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3.5 py-2.5 text-sm outline-none"
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                value={eLive}
+                onChange={(e) => setELive(e.target.value)}
+                placeholder="Live URL (https://...)"
+                className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3 py-2 text-xs outline-none"
+              />
+              <input
+                value={eRepo}
+                onChange={(e) => setERepo(e.target.value)}
+                placeholder="Repo URL (https://github.com/...)"
+                className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3 py-2 text-xs outline-none"
+              />
+            </div>
+            <input
+              value={eStack}
+              onChange={(e) => setEStack(e.target.value)}
+              placeholder="Tech stack (comma separated)"
+              className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3.5 py-2.5 text-sm outline-none"
+            />
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setEditingProject(null)}
+                className="rounded-xl border border-[var(--border)] px-4 py-2 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-fg)]"
+              >
+                Save Changes
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Delete Project Confirmation (Founder/Admin only) */}
+      <ConfirmDialog
+        open={Boolean(isAdmin && deletingProject)}
+        title="Delete project"
+        description={
+          deletingProject
+            ? `Permanently delete "${deletingProject.title}"?`
+            : ''
+        }
+        confirmLabel="Delete project"
+        variant="danger"
+        subject={
+          deletingProject
+            ? {
+                name: deletingProject.title,
+                subtitle: deletingProject.tagline || deletingProject.status,
+              }
+            : undefined
+        }
+        consequences={[
+          'All tasks, checklists, and contribution overrides for this project will be permanently deleted.',
+          'Only the Founder / Admin can delete projects.',
+        ]}
+        onConfirm={async () => {
+          if (!deletingProject || !onDeleteProject) return;
+          const targetId = deletingProject.id;
+          const ok = await onDeleteProject(targetId);
+          if (ok) {
+            setDeletingProject(null);
+            const nextProj = projects.find((p) => p.id !== targetId);
+            setSelectedId(nextProj?.id ?? '');
+          }
+        }}
+        onClose={() => setDeletingProject(null)}
+      />
     </div>
   );
 };

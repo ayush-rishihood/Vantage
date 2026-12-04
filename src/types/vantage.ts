@@ -243,6 +243,16 @@ export interface OutboxPayloadMap {
   update_project_task: { id: string; updates: ProjectTaskUpdate };
   delete_project_task: { id: string };
   create_project: { project: Project };
+  update_project: {
+    id: string;
+    updates: Partial<
+      Pick<
+        Project,
+        'title' | 'tagline' | 'description' | 'status' | 'live_url' | 'repo_url' | 'demo_url' | 'tech_stack'
+      >
+    > & { updated_at: string };
+  };
+  delete_project: { id: string };
   update_project_status: { id: string; status: ProjectStatus; updated_at: string };
   create_idea: { idea: Idea };
   toggle_upvote: { id: string; upvotes: string[] };
