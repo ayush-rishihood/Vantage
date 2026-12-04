@@ -62,6 +62,8 @@ export function App() {
     updateProject,
     deleteProject,
     addProjectTask,
+    updateProjectTask,
+    deleteProjectTask,
     toggleProjectTask,
     verifyProjectTask,
     setContributionOverride,
@@ -251,6 +253,8 @@ export function App() {
               onRequestProjectJoin={requestProjectJoin}
               onReviewProjectJoinRequest={reviewProjectJoinRequest}
               onAddTask={addProjectTask}
+              onUpdateTask={updateProjectTask}
+              onDeleteTask={deleteProjectTask}
               onToggleTask={toggleProjectTask}
               onVerifyTask={verifyProjectTask}
               onSetOverride={setContributionOverride}

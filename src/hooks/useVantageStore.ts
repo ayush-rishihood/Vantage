@@ -1817,11 +1817,22 @@ export function useVantageStore() {
     [updateSnapshot, dispatchMutation]
   );
 
+  const isLeadForProject = useCallback(
+    (projectId: string) => {
+      if (isAdmin) return true;
+      const uid = currentUserIdRef.current;
+      if (!uid) return false;
+      return (snapshotRef.current.projectMembers ?? []).some(
+        (pm) => pm.project_id === projectId && pm.profile_id === uid && pm.role === 'project_lead'
+      );
+    },
+    [isAdmin]
+  );
+
   const verifyProjectTask = useCallback(
     async (taskId: string) => {
-      if (!canModerate) return;
       const target = snapshotRef.current.tasks.find((t) => t.id === taskId);
-      if (!target) return;
+      if (!target || !isLeadForProject(target.project_id)) return;
       const verified_by_admin = !target.verified_by_admin;
       updateSnapshot((prev) => ({
         ...prev,
@@ -1832,12 +1843,13 @@ export function useVantageStore() {
 
       await dispatchMutation('verify_task', { id: taskId, verified_by_admin });
     },
-    [canModerate, updateSnapshot, dispatchMutation]
+    [isLeadForProject, updateSnapshot, dispatchMutation]
   );
 
   const updateProjectTask = useCallback(
     async (taskId: string, updates: ProjectTaskUpdate) => {
-      if (!snapshotRef.current.tasks.some((t) => t.id === taskId)) return;
+      const target = snapshotRef.current.tasks.find((t) => t.id === taskId);
+      if (!target || !isLeadForProject(target.project_id)) return;
       const sanitized: ProjectTaskUpdate = { ...updates };
       if (sanitized.weight !== undefined) {
         sanitized.weight = Math.min(
@@ -1853,12 +1865,13 @@ export function useVantageStore() {
 
       await dispatchMutation('update_project_task', { id: taskId, updates: sanitized });
     },
-    [updateSnapshot, dispatchMutation]
+    [isLeadForProject, updateSnapshot, dispatchMutation]
   );
 
   const deleteProjectTask = useCallback(
     async (taskId: string) => {
-      if (!snapshotRef.current.tasks.some((t) => t.id === taskId)) return;
+      const target = snapshotRef.current.tasks.find((t) => t.id === taskId);
+      if (!target || !isLeadForProject(target.project_id)) return;
       updateSnapshot((prev) => ({
         ...prev,
         tasks: prev.tasks.filter((t) => t.id !== taskId),
@@ -1866,7 +1879,7 @@ export function useVantageStore() {
 
       await dispatchMutation('delete_project_task', { id: taskId });
     },
-    [updateSnapshot, dispatchMutation]
+    [isLeadForProject, updateSnapshot, dispatchMutation]
   );
 
   // Admin Contribution Override

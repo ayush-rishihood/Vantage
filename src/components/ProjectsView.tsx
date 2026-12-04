@@ -38,6 +38,7 @@ import type {
   ProjectMemberRole,
   ProjectStatus,
   ProjectTask,
+  ProjectTaskUpdate,
   TaskPhase,
   TaskRoleType,
 } from '../types/vantage';
@@ -97,6 +98,8 @@ interface ProjectsViewProps {
     assigned_to: string | null;
     is_launch_critical: boolean;
   }) => Promise<void>;
+  onUpdateTask?: (taskId: string, updates: ProjectTaskUpdate) => Promise<void>;
+  onDeleteTask?: (taskId: string) => Promise<void>;
   onToggleTask: (taskId: string) => Promise<void>;
   onVerifyTask: (taskId: string) => Promise<void>;
   onSetOverride: (
@@ -152,6 +155,8 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   onRequestProjectJoin,
   onReviewProjectJoinRequest,
   onAddTask,
+  onUpdateTask,
+  onDeleteTask,
   onToggleTask,
   onVerifyTask,
   onSetOverride,
@@ -194,6 +199,17 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   const [eStack, setEStack] = useState('');
   const [deletingProject, setDeletingProject] = useState<Project | null>(null);
   const [deletingIdea, setDeletingIdea] = useState<Idea | null>(null);
+
+  // Edit / Delete milestone (Founder/Admin or Project Lead only)
+  const [editingTask, setEditingTask] = useState<ProjectTask | null>(null);
+  const [etTitle, setEtTitle] = useState('');
+  const [etPhase, setEtPhase] = useState<TaskPhase>('Core Build');
+  const [etWeight, setEtWeight] = useState<1 | 2 | 3 | 4 | 5>(3);
+  const [etRole, setEtRole] = useState<TaskRoleType>('Core Contributor');
+  const [etAssignee, setEtAssignee] = useState<string>('');
+  const [etCritical, setEtCritical] = useState(false);
+  const [etDone, setEtDone] = useState(false);
+  const [deletingTask, setDeletingTask] = useState<ProjectTask | null>(null);
 
   // Project team & join requests
   const [joinNote, setJoinNote] = useState('');
@@ -662,20 +678,54 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                             </div>
                           </button>
 
-                          {isAdmin && task.is_done && (
-                            <button
-                              onClick={() => onVerifyTask(task.id)}
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {(isAdmin || isProjectLead) && task.is_done && (
+                              <button
+                                type="button"
+                                onClick={() => onVerifyTask(task.id)}
                                 className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold border border-[var(--border)] bg-[var(--bg-elevated)] transition"
                                 style={{
                                   color: task.verified_by_admin
                                     ? 'var(--success)'
                                     : 'var(--text-muted)',
                                 }}
-                            >
-                              <ShieldCheck className="h-3 w-3" />
-                              {task.verified_by_admin ? 'Verified' : 'Verify'}
-                            </button>
-                          )}
+                              >
+                                <ShieldCheck className="h-3 w-3" />
+                                {task.verified_by_admin ? 'Verified' : 'Verify'}
+                              </button>
+                            )}
+                            {(isAdmin || isProjectLead) && onUpdateTask && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingTask(task);
+                                  setEtTitle(task.title);
+                                  setEtPhase(task.phase);
+                                  setEtWeight(task.weight);
+                                  setEtRole(task.role_type);
+                                  setEtAssignee(task.assigned_to ?? '');
+                                  setEtCritical(task.is_launch_critical);
+                                  setEtDone(task.is_done);
+                                }}
+                                title="Edit milestone"
+                                aria-label={`Edit milestone ${task.title}`}
+                                className="rounded-lg p-1.5 text-[var(--text-secondary)] hover:bg-[var(--accent-soft)]"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                            {(isAdmin || isProjectLead) && onDeleteTask && (
+                              <button
+                                type="button"
+                                onClick={() => setDeletingTask(task)}
+                                title="Delete milestone"
+                                aria-label={`Delete milestone ${task.title}`}
+                                className="rounded-lg p-1.5 text-rose-400 hover:bg-rose-500/10"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
                         </div>
                       );
                     })}
@@ -1572,6 +1622,161 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
           if (ok) setDeletingIdea(null);
         }}
         onClose={() => setDeletingIdea(null)}
+      />
+
+      {/* Edit Milestone Modal (Founder/Admin or Project Lead only) */}
+      {(isAdmin || isProjectLead) && editingTask && onUpdateTask && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!etTitle.trim()) return;
+              await onUpdateTask(editingTask.id, {
+                title: etTitle.trim(),
+                phase: etPhase,
+                weight: etWeight,
+                role_type: etRole,
+                assigned_to: etAssignee || null,
+                is_launch_critical: etCritical,
+                is_done: etDone,
+                completed_at: etDone
+                  ? editingTask.completed_at ?? new Date().toISOString()
+                  : null,
+              });
+              setEditingTask(null);
+            }}
+            className="vantage-card w-full max-w-md rounded-3xl p-6 space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-lg font-bold">Edit Milestone</h2>
+              <button
+                type="button"
+                onClick={() => setEditingTask(null)}
+                aria-label="Close edit milestone modal"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <input
+              required
+              value={etTitle}
+              onChange={(e) => setEtTitle(e.target.value)}
+              placeholder="Milestone title"
+              className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3.5 py-2.5 text-sm outline-none"
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                value={etPhase}
+                onChange={(e) => setEtPhase(e.target.value as TaskPhase)}
+                className="rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3 py-2 text-xs"
+              >
+                {PHASES.map((ph) => (
+                  <option key={ph} value={ph}>
+                    {ph}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={etRole}
+                onChange={(e) => setEtRole(e.target.value as TaskRoleType)}
+                className="rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3 py-2 text-xs"
+              >
+                {ROLES.map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                value={etWeight}
+                onChange={(e) => setEtWeight(Number(e.target.value) as 1 | 2 | 3 | 4 | 5)}
+                className="rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3 py-2 text-xs"
+              >
+                {[1, 2, 3, 4, 5].map((w) => (
+                  <option key={w} value={w}>
+                    Weight {w}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={etAssignee}
+                onChange={(e) => setEtAssignee(e.target.value)}
+                className="rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3 py-2 text-xs"
+              >
+                <option value="">Unassigned</option>
+                {approvedMembers.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.full_name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+              <input
+                type="checkbox"
+                checked={etCritical}
+                onChange={(e) => setEtCritical(e.target.checked)}
+              />
+              Launch-critical milestone (1.2x weight)
+            </label>
+            <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+              <input
+                type="checkbox"
+                checked={etDone}
+                onChange={(e) => setEtDone(e.target.checked)}
+              />
+              Mark as achieved / completed
+            </label>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setEditingTask(null)}
+                className="rounded-xl border border-[var(--border)] px-4 py-2 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-fg)]"
+              >
+                Save Milestone
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Delete Milestone Confirmation (Founder/Admin or Project Lead only) */}
+      <ConfirmDialog
+        open={Boolean((isAdmin || isProjectLead) && deletingTask)}
+        title="Delete milestone"
+        description={
+          deletingTask
+            ? `Permanently delete milestone "${deletingTask.title}"?`
+            : ''
+        }
+        confirmLabel="Delete milestone"
+        variant="danger"
+        subject={
+          deletingTask
+            ? {
+                name: deletingTask.title,
+                subtitle: `${deletingTask.phase} · Weight ${deletingTask.weight}`,
+              }
+            : undefined
+        }
+        consequences={[
+          'This milestone and its contribution points will be removed from the project.',
+          'Only the Admin or Project Lead can delete milestones.',
+        ]}
+        onConfirm={async () => {
+          if (!deletingTask || !onDeleteTask) return;
+          await onDeleteTask(deletingTask.id);
+          setDeletingTask(null);
+        }}
+        onClose={() => setDeletingTask(null)}
       />
     </div>
   );

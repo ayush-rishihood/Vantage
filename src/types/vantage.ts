@@ -127,7 +127,7 @@ export interface ProjectTask {
 export type ProjectTaskUpdate = Partial<
   Pick<
     ProjectTask,
-    'title' | 'phase' | 'weight' | 'role_type' | 'assigned_to' | 'is_launch_critical'
+    'title' | 'phase' | 'weight' | 'role_type' | 'assigned_to' | 'is_launch_critical' | 'is_done' | 'completed_at'
   >
 >;
 
