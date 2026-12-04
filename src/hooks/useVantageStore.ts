@@ -2079,10 +2079,16 @@ export function useVantageStore() {
       tech_stack: string[];
     }) => {
       const uid = currentUserIdRef.current;
-      if (!uid) return;
+      const channelId = input.channel_id || snapshotRef.current.channels[0]?.id || '';
+      if (!uid || !channelId) {
+        if (uid && !channelId) {
+          setLastSyncError('No channel available for this idea yet. Please wait a moment and try again.');
+        }
+        return;
+      }
       const idea: Idea = {
         id: createUuid(),
-        channel_id: input.channel_id,
+        channel_id: channelId,
         author_id: uid,
         title: input.title,
         problem: input.problem,

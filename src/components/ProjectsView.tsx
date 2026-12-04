@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowBigUp,
   CheckCircle2,
@@ -179,6 +179,13 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   const [selectedId, setSelectedId] = useState<string>(
     initialProjectId || projects[0]?.id || ''
   );
+
+  useEffect(() => {
+    if (initialProjectId) {
+      setSelectedId(initialProjectId);
+      setSubView('projects');
+    }
+  }, [initialProjectId]);
   const [phaseFilter, setPhaseFilter] = useState<'All' | TaskPhase>('All');
 
   const [showNewProject, setShowNewProject] = useState(false);
@@ -367,6 +374,9 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   const isOpenProject = activeProject?.is_public !== false;
   const isProjectLead = Boolean(isAdmin || myProjectMembership?.role === 'project_lead');
   const canViewDetails = Boolean(isAdmin || isOpenProject || myProjectMembership);
+  const canParticipate = Boolean(
+    isAdmin || isOpenProject || (myProjectMembership && myProjectMembership.role !== 'viewer')
+  );
   const canAssignTasks = Boolean(isAdmin || isProjectLead || isOpenProject);
 
   const nonMemberApproved = useMemo(() => {
@@ -387,6 +397,8 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       is_launch_critical: tCritical,
     });
     setTTitle('');
+    setTAssignee('');
+    setTCritical(false);
     setShowNewTask(false);
   };
 
@@ -755,8 +767,10 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                           className="flex items-start justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-elevated)] p-3.5"
                         >
                           <button
-                            onClick={() => onToggleTask(task.id)}
-                            className="flex items-start gap-3 text-left flex-1"
+                            type="button"
+                            disabled={!canParticipate}
+                            onClick={() => canParticipate && onToggleTask(task.id)}
+                            className="flex items-start gap-3 text-left flex-1 disabled:cursor-default"
                           >
                             {task.is_done ? (
                               <CheckCircle2 className="h-4 w-4 mt-0.5 text-emerald-500 shrink-0" />
@@ -1254,14 +1268,14 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                       >
                         <Sparkles className="h-3 w-3" /> Promoted
                       </span>
-                    ) : (
+                    ) : canModerate ? (
                       <button
                         onClick={() => onPromoteIdea(idea)}
                         className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-strong)] px-3 py-1.5 text-[11px] font-semibold text-[var(--accent-bright)] hover:bg-[var(--accent-soft)]"
                       >
                         <Rocket className="h-3 w-3" /> Promote to Project
                       </button>
-                    )}
+                    ) : null}
                     {isAdmin && onDeleteIdea && (
                       <button
                         type="button"
@@ -1448,6 +1462,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 onChange={(e) => setTAssignee(e.target.value)}
                 className="rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3 py-2.5 text-xs"
               >
+                <option value="">Unassigned (credit whoever completes)</option>
                 {approvedMembers.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.full_name}
@@ -1507,7 +1522,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
               className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3.5 py-2.5 text-sm outline-none"
             />
             <select
-              value={iChannelId}
+              value={iChannelId || channels[0]?.id || ''}
               onChange={(e) => setIChannelId(e.target.value)}
               className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3.5 py-2.5 text-xs"
             >
