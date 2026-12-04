@@ -263,7 +263,11 @@ export interface OutboxPayloadMap {
   update_project_task: { id: string; updates: ProjectTaskUpdate };
   delete_project_task: { id: string };
   create_project: { project: Project };
-  review_project_proposal: { project_id: string; decision: 'approved' | 'rejected' };
+  review_project_proposal: {
+    project_id: string;
+    decision: 'approved' | 'rejected';
+    is_public?: boolean;
+  };
   update_project: {
     id: string;
     updates: Partial<

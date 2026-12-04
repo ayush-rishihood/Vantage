@@ -67,7 +67,8 @@ interface ProjectsViewProps {
   }) => Promise<unknown>;
   onReviewProjectProposal?: (
     projectId: string,
-    decision: 'approved' | 'rejected'
+    decision: 'approved' | 'rejected',
+    isPublic?: boolean
   ) => Promise<void>;
   onUpdateProject?: (
     projectId: string,
@@ -456,31 +457,57 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
               </p>
               <div className="grid sm:grid-cols-2 gap-3">
                 {pendingProjects.map((pp) => {
-                  const creator = profiles.find((m) => m.id === pp.created_by);
+                  const creator = profiles.find(
+                    (m) => m.id === pp.created_by || m.id === pp.lead_id
+                  );
+                  const creatorName = creator?.full_name ?? 'Community Member';
                   return (
                     <div
                       key={pp.id}
-                      className="rounded-2xl border border-[var(--border)] bg-[var(--bg-elevated)] p-3.5 flex items-center justify-between gap-3"
+                      className="rounded-2xl border border-[var(--border)] bg-[var(--bg-elevated)] p-4 space-y-2.5"
                     >
                       <div className="min-w-0">
-                        <p className="text-xs font-bold truncate">{pp.title}</p>
-                        <p className="text-[11px] text-[var(--text-muted)] truncate">
-                          By {creator?.full_name ?? 'Builder'} ·{' '}
-                          {pp.is_public === false ? 'Closed' : 'Open'}
+                        <p className="text-sm font-bold truncate">{pp.title}</p>
+                        {pp.tagline && (
+                          <p className="text-xs text-[var(--text-secondary)] line-clamp-1">
+                            {pp.tagline}
+                          </p>
+                        )}
+                        <p className="text-[11px] text-[var(--text-muted)] mt-1">
+                          Suggested by{' '}
+                          {creator ? (
+                            <button
+                              type="button"
+                              onClick={() => onInspectMember(creator)}
+                              className="font-semibold text-[var(--accent-bright)] hover:underline"
+                            >
+                              {creatorName}
+                            </button>
+                          ) : (
+                            <span className="font-semibold">{creatorName}</span>
+                          )}{' '}
+                          · becomes Team Lead on approval
                         </p>
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
                         <button
                           type="button"
-                          onClick={() => void onReviewProjectProposal(pp.id, 'approved')}
-                          className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:opacity-90"
+                          onClick={() => void onReviewProjectProposal(pp.id, 'approved', true)}
+                          className="rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:opacity-90"
                         >
-                          Approve
+                          Approve (Open for all)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void onReviewProjectProposal(pp.id, 'approved', false)}
+                          className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-amber-300 hover:bg-amber-500/20"
+                        >
+                          Approve (Closed)
                         </button>
                         <button
                           type="button"
                           onClick={() => void onReviewProjectProposal(pp.id, 'rejected')}
-                          className="rounded-lg border border-rose-500/30 px-2.5 py-1 text-[11px] font-semibold text-rose-400 hover:bg-rose-500/10"
+                          className="rounded-lg border border-rose-500/30 px-2.5 py-1.5 text-[11px] font-semibold text-rose-400 hover:bg-rose-500/10"
                         >
                           Decline
                         </button>

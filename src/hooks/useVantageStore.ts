@@ -340,29 +340,40 @@ function applyOutboxOverlay(base: CachedSnapshot, outbox: OutboxMutation[]): Cac
           ...next,
           projects: next.projects.map((p) =>
             p.id === mut.payload.project_id
-              ? { ...p, approval_status: mut.payload.decision }
+              ? {
+                  ...p,
+                  approval_status: mut.payload.decision,
+                  ...(mut.payload.decision === 'approved' && mut.payload.is_public !== undefined
+                    ? { is_public: mut.payload.is_public }
+                    : {}),
+                }
               : p
           ),
         };
         if (targetProj?.created_by && mut.payload.decision === 'approved') {
-          const exists = (next.projectMembers ?? []).some(
+          const existing = (next.projectMembers ?? []).find(
             (pm) => pm.project_id === targetProj.id && pm.profile_id === targetProj.created_by
           );
-          if (!exists) {
-            next = {
-              ...next,
-              projectMembers: [
+          const updatedMembers = existing
+            ? (next.projectMembers ?? []).map((pm) =>
+                pm.project_id === targetProj.id && pm.profile_id === targetProj.created_by
+                  ? { ...pm, role: 'project_lead' as const }
+                  : pm
+              )
+            : [
                 ...(next.projectMembers ?? []),
                 {
                   id: `pm-${targetProj.id}-${targetProj.created_by}`,
                   project_id: targetProj.id,
                   profile_id: targetProj.created_by,
-                  role: 'builder',
+                  role: 'project_lead' as const,
                   joined_at: mut.created_at,
                 },
-              ],
-            };
-          }
+              ];
+          next = {
+            ...next,
+            projectMembers: updatedMembers,
+          };
         }
         break;
       }
@@ -620,6 +631,7 @@ async function executeRemoteMutation(mut: OutboxMutation): Promise<RemoteMutatio
         return client.rpc('review_project_proposal', {
           p_project_id: mut.payload.project_id,
           p_decision: mut.payload.decision,
+          p_is_public: mut.payload.is_public ?? true,
         });
       }
       case 'update_project': {
@@ -1754,7 +1766,11 @@ export function useVantageStore() {
   );
 
   const reviewProjectProposal = useCallback(
-    async (projectId: string, decision: 'approved' | 'rejected') => {
+    async (
+      projectId: string,
+      decision: 'approved' | 'rejected',
+      isPublic = true
+    ) => {
       if (!canModerate) return;
       const targetProj = snapshotRef.current.projects.find((p) => p.id === projectId);
       if (!targetProj) return;
@@ -1762,25 +1778,36 @@ export function useVantageStore() {
 
       updateSnapshot((prev) => {
         const nextProjects = prev.projects.map((p) =>
-          p.id === projectId ? { ...p, approval_status: decision, updated_at: now } : p
+          p.id === projectId
+            ? {
+                ...p,
+                approval_status: decision,
+                ...(decision === 'approved' ? { is_public: isPublic } : {}),
+                updated_at: now,
+              }
+            : p
         );
         let nextMembers = prev.projectMembers ?? [];
         if (decision === 'approved' && targetProj.created_by) {
           const exists = nextMembers.some(
             (pm) => pm.project_id === projectId && pm.profile_id === targetProj.created_by
           );
-          if (!exists) {
-            nextMembers = [
-              ...nextMembers,
-              {
-                id: `pm-${projectId}-${targetProj.created_by}`,
-                project_id: projectId,
-                profile_id: targetProj.created_by,
-                role: 'builder',
-                joined_at: now,
-              },
-            ];
-          }
+          nextMembers = exists
+            ? nextMembers.map((pm) =>
+                pm.project_id === projectId && pm.profile_id === targetProj.created_by
+                  ? { ...pm, role: 'project_lead' as const }
+                  : pm
+              )
+            : [
+                ...nextMembers,
+                {
+                  id: `pm-${projectId}-${targetProj.created_by}`,
+                  project_id: projectId,
+                  profile_id: targetProj.created_by,
+                  role: 'project_lead' as const,
+                  joined_at: now,
+                },
+              ];
         }
         return {
           ...prev,
@@ -1792,6 +1819,7 @@ export function useVantageStore() {
       await dispatchMutation('review_project_proposal', {
         project_id: projectId,
         decision,
+        is_public: isPublic,
       });
     },
     [canModerate, updateSnapshot, dispatchMutation]
