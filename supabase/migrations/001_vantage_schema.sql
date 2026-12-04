@@ -15,21 +15,6 @@ as $$
   select lower(coalesce(auth.jwt() ->> 'email', '')) = 'vantage6174@gmail.com';
 $$;
 
-create or replace function public.is_approved_member()
-returns boolean
-language sql
-stable
-security definer
-as $$
-  select
-    public.is_vantage_admin()
-    or exists (
-      select 1 from public.profiles p
-      where p.id = auth.uid()
-        and p.status = 'approved'
-    );
-$$;
-
 -- 1. PROFILES
 create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
@@ -52,6 +37,21 @@ create table if not exists public.profiles (
   updated_at timestamptz not null default now(),
   created_at timestamptz not null default now()
 );
+
+create or replace function public.is_approved_member()
+returns boolean
+language sql
+stable
+security definer
+as $$
+  select
+    public.is_vantage_admin()
+    or exists (
+      select 1 from public.profiles p
+      where p.id = auth.uid()
+        and p.status = 'approved'
+    );
+$$;
 
 -- 2. PROJECTS
 create table if not exists public.projects (
