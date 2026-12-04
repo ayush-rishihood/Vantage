@@ -5,7 +5,9 @@ import {
   Circle,
   ExternalLink,
   GitBranch,
+  Globe,
   Lightbulb,
+  Lock,
   MessageSquare,
   Pencil,
   Plus,
@@ -14,6 +16,9 @@ import {
   Sliders,
   Sparkles,
   Trash2,
+  UserMinus,
+  UserPlus,
+  Users,
   X,
 } from 'lucide-react';
 import { ENABLE_CHAT } from '../lib/supabase';
@@ -28,6 +33,9 @@ import type {
   IdeaChannel,
   Profile,
   Project,
+  ProjectJoinRequest,
+  ProjectMember,
+  ProjectMemberRole,
   ProjectStatus,
   ProjectTask,
   TaskPhase,
@@ -36,6 +44,8 @@ import type {
 
 interface ProjectsViewProps {
   projects: Project[];
+  projectMembers?: ProjectMember[];
+  projectJoinRequests?: ProjectJoinRequest[];
   tasks: ProjectTask[];
   profiles: Profile[];
   overrides: ContributionOverride[];
@@ -48,6 +58,7 @@ interface ProjectsViewProps {
     title: string;
     tagline: string;
     description: string;
+    is_public?: boolean;
     live_url?: string;
     repo_url?: string;
     tech_stack: string[];
@@ -59,12 +70,24 @@ interface ProjectsViewProps {
       tagline?: string;
       description?: string;
       status?: ProjectStatus;
+      is_public?: boolean;
       live_url?: string;
       repo_url?: string;
       tech_stack?: string[];
     }
   ) => Promise<boolean>;
   onDeleteProject?: (projectId: string) => Promise<boolean>;
+  onSetProjectMemberRole?: (
+    projectId: string,
+    profileId: string,
+    role: ProjectMemberRole
+  ) => Promise<void>;
+  onRemoveProjectMember?: (projectId: string, profileId: string) => Promise<void>;
+  onRequestProjectJoin?: (projectId: string, note?: string) => Promise<void>;
+  onReviewProjectJoinRequest?: (
+    requestId: string,
+    decision: 'approved' | 'rejected'
+  ) => Promise<void>;
   onAddTask: (input: {
     project_id: string;
     phase: TaskPhase;
@@ -110,6 +133,8 @@ const ROLES: TaskRoleType[] = [
 
 export const ProjectsView: React.FC<ProjectsViewProps> = ({
   projects,
+  projectMembers = [],
+  projectJoinRequests = [],
   tasks,
   profiles,
   overrides,
@@ -121,6 +146,10 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   onCreateProject,
   onUpdateProject,
   onDeleteProject,
+  onSetProjectMemberRole,
+  onRemoveProjectMember,
+  onRequestProjectJoin,
+  onReviewProjectJoinRequest,
   onAddTask,
   onToggleTask,
   onVerifyTask,
@@ -148,6 +177,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   const [pLive, setPLive] = useState('');
   const [pRepo, setPRepo] = useState('');
   const [pStack, setPStack] = useState('TypeScript, React, Supabase');
+  const [pIsPublic, setPIsPublic] = useState(true);
 
   // Edit / Delete project (Founder/Admin only)
   const [editingProject, setEditingProject] = useState<Project | null>(null);
@@ -155,10 +185,16 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   const [eTagline, setETagline] = useState('');
   const [eDesc, setEDesc] = useState('');
   const [eStatus, setEStatus] = useState<ProjectStatus>('in_progress');
+  const [eIsPublic, setEIsPublic] = useState(true);
   const [eLive, setELive] = useState('');
   const [eRepo, setERepo] = useState('');
   const [eStack, setEStack] = useState('');
   const [deletingProject, setDeletingProject] = useState<Project | null>(null);
+
+  // Project team & join requests
+  const [joinNote, setJoinNote] = useState('');
+  const [addMemberId, setAddMemberId] = useState('');
+  const [addMemberRole, setAddMemberRole] = useState<ProjectMemberRole>('builder');
 
   // New task form
   const [tTitle, setTTitle] = useState('');
@@ -231,6 +267,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       title: pTitle.trim(),
       tagline: pTagline.trim(),
       description: pDesc.trim(),
+      is_public: pIsPublic,
       live_url: pLive.trim(),
       repo_url: pRepo.trim(),
       tech_stack: pStack
@@ -243,8 +280,52 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
     setPDesc('');
     setPLive('');
     setPRepo('');
+    setPIsPublic(true);
     setShowNewProject(false);
   };
+
+  const activeProjectMembers = useMemo(
+    () =>
+      activeProject
+        ? projectMembers.filter((pm) => pm.project_id === activeProject.id)
+        : [],
+    [projectMembers, activeProject]
+  );
+
+  const activePendingRequests = useMemo(
+    () =>
+      activeProject
+        ? projectJoinRequests.filter(
+            (r) => r.project_id === activeProject.id && r.status === 'pending'
+          )
+        : [],
+    [projectJoinRequests, activeProject]
+  );
+
+  const myProjectMembership = useMemo(
+    () => activeProjectMembers.find((pm) => pm.profile_id === currentUserId) ?? null,
+    [activeProjectMembers, currentUserId]
+  );
+
+  const myJoinRequest = useMemo(
+    () =>
+      activeProject
+        ? projectJoinRequests.find(
+            (r) => r.project_id === activeProject.id && r.profile_id === currentUserId
+          ) ?? null
+        : null,
+    [projectJoinRequests, activeProject, currentUserId]
+  );
+
+  const isOpenProject = activeProject?.is_public !== false;
+  const isProjectLead = Boolean(isAdmin || myProjectMembership?.role === 'project_lead');
+  const canViewDetails = Boolean(isAdmin || isOpenProject || myProjectMembership);
+  const canAssignTasks = Boolean(isAdmin || isProjectLead || isOpenProject);
+
+  const nonMemberApproved = useMemo(() => {
+    const memberIds = new Set(activeProjectMembers.map((pm) => pm.profile_id));
+    return approvedMembers.filter((m) => !memberIds.has(m.id));
+  }, [approvedMembers, activeProjectMembers]);
 
   const handleAddTask = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -336,20 +417,80 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                       : 'vantage-card hover:border-[var(--border-strong)]'
                   }`}
                 >
-                  <p className="text-xs font-bold">{p.title}</p>
+                  <p className="text-xs font-bold flex items-center gap-1.5">
+                    {p.is_public === false ? (
+                      <Lock className="h-3 w-3 text-amber-400 shrink-0" />
+                    ) : (
+                      <Globe className="h-3 w-3 text-emerald-400 shrink-0" />
+                    )}
+                    {p.title}
+                  </p>
                   <p
                     className={`text-[11px] tabular-nums ${
                       active ? 'opacity-80' : 'text-[var(--text-muted)]'
                     }`}
                   >
-                    {pct}% complete · {p.status.replace('_', ' ')}
+                    {p.is_public === false ? 'Closed' : 'Open'} · {pct}% complete ·{' '}
+                    {p.status.replace('_', ' ')}
                   </p>
                 </button>
               );
             })}
           </div>
 
-          {activeProject && (
+          {activeProject && !canViewDetails && (
+            <div className="vantage-card rounded-3xl p-8 max-w-xl mx-auto text-center space-y-4">
+              <div className="mx-auto h-12 w-12 rounded-2xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400">
+                <Lock className="h-5 w-5" />
+              </div>
+              <div className="space-y-1">
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-400">
+                  Closed Project · Approval Required
+                </span>
+                <h2 className="font-display text-xl font-extrabold pt-1">
+                  {activeProject.title}
+                </h2>
+                <p className="text-xs text-[var(--text-muted)]">{activeProject.tagline}</p>
+              </div>
+
+              {myJoinRequest?.status === 'pending' ? (
+                <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg-elevated)] p-4 text-xs text-[var(--text-secondary)]">
+                  Your request to join this project is <strong>pending approval</strong> from the
+                  Founder or Project Lead.
+                </div>
+              ) : myJoinRequest?.status === 'rejected' ? (
+                <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-300">
+                  Your previous join request was declined.
+                </div>
+              ) : (
+                onRequestProjectJoin && (
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      await onRequestProjectJoin(activeProject.id, joinNote);
+                      setJoinNote('');
+                    }}
+                    className="space-y-3 text-left"
+                  >
+                    <input
+                      value={joinNote}
+                      onChange={(e) => setJoinNote(e.target.value)}
+                      placeholder="Optional note on how you can contribute..."
+                      className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3.5 py-2.5 text-xs outline-none"
+                    />
+                    <button
+                      type="submit"
+                      className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 py-2.5 text-xs font-semibold text-[var(--accent-fg)]"
+                    >
+                      <UserPlus className="h-4 w-4" /> Request Access to Enter
+                    </button>
+                  </form>
+                )
+              )}
+            </div>
+          )}
+
+          {activeProject && canViewDetails && (
             <div className="grid lg:grid-cols-12 gap-6">
               {/* Left 7 cols */}
               <div className="lg:col-span-7 space-y-6">
@@ -393,6 +534,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                             setETagline(activeProject.tagline || '');
                             setEDesc(activeProject.description || '');
                             setEStatus(activeProject.status);
+                            setEIsPublic(activeProject.is_public !== false);
                             setELive(activeProject.live_url || '');
                             setERepo(activeProject.repo_url || '');
                             setEStack(activeProject.tech_stack.join(', '));
@@ -453,12 +595,14 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                     <h3 className="font-display text-base font-bold">
                       Milestone Checklist
                     </h3>
-                    <button
-                      onClick={() => setShowNewTask(true)}
-                      className="inline-flex items-center gap-1 rounded-xl bg-[var(--accent-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-bright)]"
-                    >
-                      <Plus className="h-3.5 w-3.5" /> Add Milestone
-                    </button>
+                    {canAssignTasks && (
+                      <button
+                        onClick={() => setShowNewTask(true)}
+                        className="inline-flex items-center gap-1 rounded-xl bg-[var(--accent-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-bright)]"
+                      >
+                        <Plus className="h-3.5 w-3.5" /> Add Milestone
+                      </button>
+                    )}
                   </div>
 
                   <div className="flex gap-1.5 overflow-x-auto pb-1">
@@ -658,6 +802,194 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                   )}
                 </div>
 
+                {/* Project Team & Access Control */}
+                <div className="vantage-card rounded-3xl p-6 space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="font-display text-sm font-bold flex items-center gap-2">
+                      <Users className="h-4 w-4 text-[var(--accent-bright)]" />
+                      Project Team & Access
+                    </h3>
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                        isOpenProject
+                          ? 'bg-emerald-500/15 text-emerald-400'
+                          : 'bg-amber-500/15 text-amber-400'
+                      }`}
+                    >
+                      {isOpenProject ? (
+                        <>
+                          <Globe className="h-2.5 w-2.5" /> Open
+                        </>
+                      ) : (
+                        <>
+                          <Lock className="h-2.5 w-2.5" /> Closed
+                        </>
+                      )}
+                    </span>
+                  </div>
+
+                  {/* Pending Join Requests (Admin / Project Lead) */}
+                  {(isAdmin || isProjectLead) && activePendingRequests.length > 0 && onReviewProjectJoinRequest && (
+                    <div className="space-y-2 rounded-2xl border border-amber-500/30 bg-amber-500/5 p-3">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-amber-400">
+                        Pending Entry Requests ({activePendingRequests.length})
+                      </p>
+                      {activePendingRequests.map((req) => {
+                        const requester = profiles.find((p) => p.id === req.profile_id);
+                        return (
+                          <div
+                            key={req.id}
+                            className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] p-2.5"
+                          >
+                            <div className="min-w-0">
+                              <p className="text-xs font-semibold truncate">
+                                {requester?.full_name ?? 'Member'}
+                              </p>
+                              {req.note && (
+                                <p className="text-[11px] text-[var(--text-muted)] truncate">
+                                  “{req.note}”
+                                </p>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => void onReviewProjectJoinRequest(req.id, 'approved')}
+                                className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:opacity-90"
+                              >
+                                Approve
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void onReviewProjectJoinRequest(req.id, 'rejected')}
+                                className="rounded-lg border border-rose-500/30 px-2 py-1 text-[11px] font-semibold text-rose-400 hover:bg-rose-500/10"
+                              >
+                                Decline
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Add Member / Assign Project Lead (Admin or Project Lead) */}
+                  {(isAdmin || isProjectLead) && onSetProjectMemberRole && nonMemberApproved.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        value={addMemberId}
+                        onChange={(e) => setAddMemberId(e.target.value)}
+                        className="flex-1 min-w-[140px] rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs"
+                      >
+                        <option value="">Select member to add...</option>
+                        {nonMemberApproved.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.full_name}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        value={addMemberRole}
+                        onChange={(e) => setAddMemberRole(e.target.value as ProjectMemberRole)}
+                        className="rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs"
+                      >
+                        <option value="builder">Team Member</option>
+                        {isAdmin && <option value="project_lead">Project Lead</option>}
+                        <option value="viewer">Viewer</option>
+                      </select>
+                      <button
+                        type="button"
+                        disabled={!addMemberId}
+                        onClick={async () => {
+                          if (!addMemberId) return;
+                          await onSetProjectMemberRole(activeProject.id, addMemberId, addMemberRole);
+                          setAddMemberId('');
+                          setAddMemberRole('builder');
+                        }}
+                        className="inline-flex items-center gap-1 rounded-xl bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-fg)] disabled:opacity-40"
+                      >
+                        <UserPlus className="h-3.5 w-3.5" /> Add
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Current Project Team List */}
+                  {activeProjectMembers.length === 0 ? (
+                    <p className="text-xs text-[var(--text-muted)]">
+                      {isOpenProject
+                        ? 'Open project — all approved community members can view details and contribute.'
+                        : 'No members added yet. Add a Project Lead or Team Member above.'}
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {activeProjectMembers.map((pm) => {
+                        const member = profiles.find((p) => p.id === pm.profile_id);
+                        if (!member) return null;
+                        const canRemoveThis =
+                          onRemoveProjectMember &&
+                          (isAdmin || (isProjectLead && pm.role !== 'project_lead'));
+                        return (
+                          <div
+                            key={pm.id}
+                            className="flex items-center justify-between gap-2 rounded-2xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3 py-2"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => onInspectMember(member)}
+                              className="text-left min-w-0"
+                            >
+                              <p className="text-xs font-semibold truncate hover:underline">
+                                {member.full_name}
+                              </p>
+                              <p className="text-[10px] text-[var(--text-muted)]">
+                                {pm.role === 'project_lead'
+                                  ? 'Project Lead (Tasks & Entry)'
+                                  : pm.role === 'viewer'
+                                    ? 'Viewer'
+                                    : 'Team Member'}
+                              </p>
+                            </button>
+
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {isAdmin && onSetProjectMemberRole && (
+                                <select
+                                  aria-label={`Project role for ${member.full_name}`}
+                                  value={pm.role}
+                                  onChange={(e) =>
+                                    void onSetProjectMemberRole(
+                                      activeProject.id,
+                                      pm.profile_id,
+                                      e.target.value as ProjectMemberRole
+                                    )
+                                  }
+                                  className="rounded-lg border border-[var(--border)] bg-[var(--bg-base)] px-2 py-1 text-[11px]"
+                                >
+                                  <option value="project_lead">Project Lead</option>
+                                  <option value="builder">Team Member</option>
+                                  <option value="viewer">Viewer</option>
+                                </select>
+                              )}
+                              {canRemoveThis && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void onRemoveProjectMember(activeProject.id, pm.profile_id)
+                                  }
+                                  title="Remove from project"
+                                  aria-label={`Remove ${member.full_name} from project`}
+                                  className="rounded-lg p-1 text-rose-400 hover:bg-rose-500/10"
+                                >
+                                  <UserMinus className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
                 <div className="vantage-card rounded-3xl p-6 space-y-3">
                   <h3 className="font-display text-sm font-bold flex items-center gap-2">
                     <Sparkles className="h-4 w-4 text-[var(--accent-bright)]" />
@@ -807,6 +1139,14 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
               placeholder="Short tagline"
               className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3.5 py-2.5 text-sm outline-none"
             />
+            <select
+              value={pIsPublic ? 'open' : 'closed'}
+              onChange={(e) => setPIsPublic(e.target.value === 'open')}
+              className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3.5 py-2.5 text-xs"
+            >
+              <option value="open">Open Project — all approved members can participate</option>
+              <option value="closed">Closed Project — Admin or Project Lead approval required</option>
+            </select>
             <div className="grid grid-cols-2 gap-3">
               <input
                 value={pLive}
@@ -1033,6 +1373,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 tagline: eTagline.trim(),
                 description: eDesc.trim(),
                 status: eStatus,
+                is_public: eIsPublic,
                 live_url: eLive.trim(),
                 repo_url: eRepo.trim(),
                 tech_stack: eStack
@@ -1076,6 +1417,14 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
               <option value="in_progress">In Progress</option>
               <option value="beta">Beta</option>
               <option value="shipped">Shipped</option>
+            </select>
+            <select
+              value={eIsPublic ? 'open' : 'closed'}
+              onChange={(e) => setEIsPublic(e.target.value === 'open')}
+              className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3.5 py-2.5 text-xs"
+            >
+              <option value="open">Open Project (All approved members can participate)</option>
+              <option value="closed">Closed Project (Requires Admin / Project Lead approval)</option>
             </select>
             <textarea
               rows={3}

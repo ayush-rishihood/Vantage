@@ -87,12 +87,24 @@ export interface Project {
   tagline: string;
   description: string;
   status: ProjectStatus;
+  is_public?: boolean;
   live_url?: string;
   repo_url?: string;
   demo_url?: string;
   tech_stack: string[];
   lead_id: string | null;
   created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProjectJoinRequest {
+  id: string;
+  project_id: string;
+  profile_id: string;
+  status: 'pending' | 'approved' | 'rejected';
+  note?: string;
+  reviewed_by?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -248,7 +260,15 @@ export interface OutboxPayloadMap {
     updates: Partial<
       Pick<
         Project,
-        'title' | 'tagline' | 'description' | 'status' | 'live_url' | 'repo_url' | 'demo_url' | 'tech_stack'
+        | 'title'
+        | 'tagline'
+        | 'description'
+        | 'status'
+        | 'is_public'
+        | 'live_url'
+        | 'repo_url'
+        | 'demo_url'
+        | 'tech_stack'
       >
     > & { updated_at: string };
   };
@@ -273,6 +293,17 @@ export interface OutboxPayloadMap {
     project_id: string;
     profile_id: string;
     role: ProjectMemberRole;
+  };
+  remove_project_member: {
+    project_id: string;
+    profile_id: string;
+  };
+  request_project_join: {
+    request: ProjectJoinRequest;
+  };
+  review_project_join: {
+    request_id: string;
+    decision: 'approved' | 'rejected';
   };
   admin_override_contribution: { override: ContributionOverride };
 }

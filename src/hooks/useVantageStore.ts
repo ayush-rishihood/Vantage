@@ -27,6 +27,7 @@ import type {
   OutboxPayloadMap,
   Profile,
   Project,
+  ProjectJoinRequest,
   ProjectMember,
   ProjectMemberRole,
   ProjectStatus,
@@ -650,6 +651,33 @@ async function executeRemoteMutation(mut: OutboxMutation): Promise<RemoteMutatio
           p_role: mut.payload.role,
         });
       }
+      case 'remove_project_member': {
+        return client.rpc('remove_project_member', {
+          p_project_id: mut.payload.project_id,
+          p_profile_id: mut.payload.profile_id,
+        });
+      }
+      case 'request_project_join': {
+        const req = mut.payload.request;
+        return client.from('project_join_requests').upsert(
+          {
+            id: req.id,
+            project_id: req.project_id,
+            profile_id: req.profile_id,
+            status: 'pending',
+            note: req.note ?? '',
+            created_at: req.created_at,
+            updated_at: req.updated_at,
+          },
+          { onConflict: 'project_id,profile_id' }
+        );
+      }
+      case 'review_project_join': {
+        return client.rpc('review_project_join_request', {
+          p_request_id: mut.payload.request_id,
+          p_decision: mut.payload.decision,
+        });
+      }
       case 'admin_override_contribution': {
         return client.rpc('admin_set_contribution_override', {
           p_project_id: mut.payload.override.project_id,
@@ -780,6 +808,8 @@ export function useVantageStore() {
       const [
         profilesRes,
         projectsRes,
+        projectMembersRes,
+        projectJoinRequestsRes,
         tasksRes,
         overridesRes,
         channelsRes,
@@ -788,6 +818,8 @@ export function useVantageStore() {
       ] = await Promise.all([
         client.from('profiles').select('*').order('created_at', { ascending: true }),
         client.from('projects').select('*').order('created_at', { ascending: false }),
+        client.from('project_members').select('*'),
+        client.from('project_join_requests').select('*').order('created_at', { ascending: false }),
         client.from('project_tasks').select('*').order('created_at', { ascending: true }),
         client.from('project_contribution_overrides').select('*'),
         client.from('idea_channels').select('*').order('created_at', { ascending: true }),
@@ -825,6 +857,14 @@ export function useVantageStore() {
             !projectsRes.error && projectsRes.data
               ? (projectsRes.data as Project[])
               : prev.projects,
+          projectMembers:
+            !projectMembersRes.error && projectMembersRes.data
+              ? (projectMembersRes.data as ProjectMember[])
+              : prev.projectMembers ?? [],
+          projectJoinRequests:
+            !projectJoinRequestsRes.error && projectJoinRequestsRes.data
+              ? (projectJoinRequestsRes.data as ProjectJoinRequest[])
+              : prev.projectJoinRequests ?? [],
           tasks:
             !tasksRes.error && tasksRes.data
               ? (tasksRes.data as ProjectTask[])
@@ -1078,6 +1118,8 @@ export function useVantageStore() {
       table:
         | 'profiles'
         | 'projects'
+        | 'project_members'
+        | 'project_join_requests'
         | 'project_tasks'
         | 'project_contribution_overrides'
         | 'idea_channels'
@@ -1252,6 +1294,60 @@ export function useVantageStore() {
           ...prev,
           messages: upsertRow(prev.messages, incoming, sortAscByCreatedAt),
         }));
+        return;
+      }
+
+      if (table === 'project_members') {
+        if (eventType === 'DELETE') {
+          if (oldId) {
+            updateSnapshot((prev) => ({
+              ...prev,
+              projectMembers: (prev.projectMembers ?? []).filter((pm) => pm.id !== oldId),
+            }));
+          }
+          return;
+        }
+        if (rawNew && typeof rawNew.id === 'string') {
+          const incoming = rawNew as unknown as ProjectMember;
+          updateSnapshot((prev) => ({
+            ...prev,
+            projectMembers: [
+              ...(prev.projectMembers ?? []).filter(
+                (pm) =>
+                  pm.id !== incoming.id &&
+                  !(pm.project_id === incoming.project_id && pm.profile_id === incoming.profile_id)
+              ),
+              incoming,
+            ],
+          }));
+        }
+        return;
+      }
+
+      if (table === 'project_join_requests') {
+        if (eventType === 'DELETE') {
+          if (oldId) {
+            updateSnapshot((prev) => ({
+              ...prev,
+              projectJoinRequests: (prev.projectJoinRequests ?? []).filter((r) => r.id !== oldId),
+            }));
+          }
+          return;
+        }
+        if (rawNew && typeof rawNew.id === 'string') {
+          const incoming = rawNew as unknown as ProjectJoinRequest;
+          updateSnapshot((prev) => ({
+            ...prev,
+            projectJoinRequests: [
+              incoming,
+              ...(prev.projectJoinRequests ?? []).filter(
+                (r) =>
+                  r.id !== incoming.id &&
+                  !(r.project_id === incoming.project_id && r.profile_id === incoming.profile_id)
+              ),
+            ],
+          }));
+        }
       }
     };
 
@@ -1262,6 +1358,12 @@ export function useVantageStore() {
       )
       .on('postgres_changes', { event: '*', schema: 'public', table: 'projects' }, (payload) =>
         handleRealtimeChange('projects', payload)
+      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_members' }, (payload) =>
+        handleRealtimeChange('project_members', payload)
+      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_join_requests' }, (payload) =>
+        handleRealtimeChange('project_join_requests', payload)
       )
       .on('postgres_changes', { event: '*', schema: 'public', table: 'project_tasks' }, (payload) =>
         handleRealtimeChange('project_tasks', payload)
@@ -1484,6 +1586,7 @@ export function useVantageStore() {
       title: string;
       tagline: string;
       description: string;
+      is_public?: boolean;
       live_url?: string;
       repo_url?: string;
       tech_stack: string[];
@@ -1497,6 +1600,7 @@ export function useVantageStore() {
         tagline: input.tagline,
         description: input.description,
         status: 'in_progress',
+        is_public: input.is_public ?? true,
         live_url: input.live_url ?? '',
         repo_url: input.repo_url ?? '',
         tech_stack: input.tech_stack,
@@ -1545,6 +1649,7 @@ export function useVantageStore() {
         tagline?: string;
         description?: string;
         status?: ProjectStatus;
+        is_public?: boolean;
         live_url?: string;
         repo_url?: string;
         demo_url?: string;
@@ -1559,6 +1664,7 @@ export function useVantageStore() {
         ...(updates.tagline !== undefined ? { tagline: updates.tagline.trim() } : {}),
         ...(updates.description !== undefined ? { description: updates.description.trim() } : {}),
         ...(updates.status !== undefined ? { status: updates.status } : {}),
+        ...(updates.is_public !== undefined ? { is_public: updates.is_public } : {}),
         ...(updates.live_url !== undefined ? { live_url: updates.live_url.trim() } : {}),
         ...(updates.repo_url !== undefined ? { repo_url: updates.repo_url.trim() } : {}),
         ...(updates.demo_url !== undefined ? { demo_url: updates.demo_url.trim() } : {}),
@@ -2117,6 +2223,94 @@ export function useVantageStore() {
     [updateSnapshot, dispatchMutation]
   );
 
+  const removeProjectMember = useCallback(
+    async (projectId: string, profileId: string) => {
+      updateSnapshot((prev) => ({
+        ...prev,
+        projectMembers: (prev.projectMembers ?? []).filter(
+          (pm) => !(pm.project_id === projectId && pm.profile_id === profileId)
+        ),
+      }));
+      await dispatchMutation('remove_project_member', {
+        project_id: projectId,
+        profile_id: profileId,
+      });
+    },
+    [updateSnapshot, dispatchMutation]
+  );
+
+  const requestProjectJoin = useCallback(
+    async (projectId: string, note = '') => {
+      const uid = currentUserIdRef.current;
+      if (!uid) return;
+      const now = new Date().toISOString();
+      const request: ProjectJoinRequest = {
+        id: createUuid(),
+        project_id: projectId,
+        profile_id: uid,
+        status: 'pending',
+        note: note.trim(),
+        created_at: now,
+        updated_at: now,
+      };
+      updateSnapshot((prev) => ({
+        ...prev,
+        projectJoinRequests: [
+          request,
+          ...(prev.projectJoinRequests ?? []).filter(
+            (r) => !(r.project_id === projectId && r.profile_id === uid)
+          ),
+        ],
+      }));
+      await dispatchMutation('request_project_join', { request });
+    },
+    [updateSnapshot, dispatchMutation]
+  );
+
+  const reviewProjectJoinRequest = useCallback(
+    async (requestId: string, decision: 'approved' | 'rejected') => {
+      const uid = currentUserIdRef.current;
+      const now = new Date().toISOString();
+      const targetReq = (snapshotRef.current.projectJoinRequests ?? []).find(
+        (r) => r.id === requestId
+      );
+      if (!targetReq) return;
+
+      updateSnapshot((prev) => {
+        const nextReqs = (prev.projectJoinRequests ?? []).map((r) =>
+          r.id === requestId ? { ...r, status: decision, reviewed_by: uid, updated_at: now } : r
+        );
+        let nextMembers = prev.projectMembers ?? [];
+        if (decision === 'approved') {
+          const exists = nextMembers.some(
+            (pm) =>
+              pm.project_id === targetReq.project_id && pm.profile_id === targetReq.profile_id
+          );
+          if (!exists) {
+            nextMembers = [
+              ...nextMembers,
+              {
+                id: `pm-${targetReq.project_id}-${targetReq.profile_id}`,
+                project_id: targetReq.project_id,
+                profile_id: targetReq.profile_id,
+                role: 'builder',
+                joined_at: now,
+              },
+            ];
+          }
+        }
+        return {
+          ...prev,
+          projectJoinRequests: nextReqs,
+          projectMembers: nextMembers,
+        };
+      });
+
+      await dispatchMutation('review_project_join', { request_id: requestId, decision });
+    },
+    [updateSnapshot, dispatchMutation]
+  );
+
   return {
     snapshot,
     session,
@@ -2161,6 +2355,9 @@ export function useVantageStore() {
     setMemberStatus,
     setMemberRole,
     setProjectMemberRole,
+    removeProjectMember,
+    requestProjectJoin,
+    reviewProjectJoinRequest,
     flushOutbox,
   };
 }

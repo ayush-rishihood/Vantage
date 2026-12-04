@@ -76,6 +76,10 @@ export function App() {
     markRoomRead,
     setMemberStatus,
     setMemberRole,
+    setProjectMemberRole,
+    removeProjectMember,
+    requestProjectJoin,
+    reviewProjectJoinRequest,
     flushOutbox,
   } = useVantageStore();
 
@@ -227,6 +231,8 @@ export function App() {
           {activeTab === 'projects' && (
             <ProjectsView
               projects={snapshot.projects}
+              projectMembers={snapshot.projectMembers ?? []}
+              projectJoinRequests={snapshot.projectJoinRequests ?? []}
               tasks={snapshot.tasks}
               profiles={snapshot.profiles}
               overrides={snapshot.overrides}
@@ -238,6 +244,10 @@ export function App() {
               onCreateProject={createProject}
               onUpdateProject={updateProject}
               onDeleteProject={deleteProject}
+              onSetProjectMemberRole={setProjectMemberRole}
+              onRemoveProjectMember={removeProjectMember}
+              onRequestProjectJoin={requestProjectJoin}
+              onReviewProjectJoinRequest={reviewProjectJoinRequest}
               onAddTask={addProjectTask}
               onToggleTask={toggleProjectTask}
               onVerifyTask={verifyProjectTask}

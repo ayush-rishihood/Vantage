@@ -8,6 +8,7 @@ export const EMPTY_SNAPSHOT: CachedSnapshot = {
   profiles: [],
   projects: [],
   projectMembers: [],
+  projectJoinRequests: [],
   tasks: [],
   overrides: [],
   channels: [],
