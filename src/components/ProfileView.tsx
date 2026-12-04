@@ -9,6 +9,7 @@ import {
   Hash,
   MessageSquare,
   Pencil,
+  Phone,
   Plus,
   Sparkles,
   Trash2,
@@ -97,6 +98,8 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
   const [githubUrl, setGithubUrl] = useState(profile.github_url ?? '');
   const [linkedinUrl, setLinkedinUrl] = useState(profile.linkedin_url ?? '');
   const [portfolioUrl, setPortfolioUrl] = useState(profile.portfolio_url ?? '');
+  const [contactLink, setContactLink] = useState(profile.contact_link ?? '');
+  const [phone, setPhone] = useState(profile.phone ?? '');
   const [expertSkills, setExpertSkills] = useState<string[]>(profile.expert_skills);
   const [learningSkills, setLearningSkills] = useState<string[]>(
     profile.learning_skills
@@ -124,6 +127,8 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
     setGithubUrl(profile.github_url ?? '');
     setLinkedinUrl(profile.linkedin_url ?? '');
     setPortfolioUrl(profile.portfolio_url ?? '');
+    setContactLink(profile.contact_link ?? '');
+    setPhone(profile.phone ?? '');
     setExpertSkills(profile.expert_skills);
     setLearningSkills(profile.learning_skills);
     setSkillLevels(profile.skill_levels);
@@ -220,6 +225,8 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
       github_url: githubUrl,
       linkedin_url: linkedinUrl,
       portfolio_url: portfolioUrl,
+      contact_link: contactLink.trim(),
+      phone: phone.trim(),
       expert_skills: expertSkills,
       learning_skills: learningSkills,
       skill_levels: skillLevels,
@@ -631,9 +638,31 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
             </div>
           )}
 
-          {/* Links */}
-          {(profile.github_url || profile.linkedin_url || profile.portfolio_url) && (
+          {/* Links & Direct Contact */}
+          {(profile.contact_link ||
+            profile.phone ||
+            profile.github_url ||
+            profile.linkedin_url ||
+            profile.portfolio_url) && (
             <div className="vantage-card rounded-3xl p-5 flex flex-wrap gap-2">
+              {profile.contact_link && (
+                <a
+                  href={profile.contact_link}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-soft)] border border-[var(--border-strong)] px-3 py-2 text-xs font-semibold text-[var(--accent-bright)] hover:opacity-90"
+                >
+                  <MessageSquare className="h-3 w-3" /> Message Link <ExternalLink className="h-3 w-3" />
+                </a>
+              )}
+              {profile.phone && (
+                <a
+                  href={`tel:${profile.phone.replace(/\s+/g, '')}`}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3 py-2 text-xs font-semibold hover:border-[var(--border-strong)]"
+                >
+                  <Phone className="h-3 w-3" /> {profile.phone}
+                </a>
+              )}
               {profile.github_url && (
                 <a
                   href={profile.github_url}
@@ -823,6 +852,25 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
                   value={portfolioUrl}
                   onChange={(e) => setPortfolioUrl(e.target.value)}
                   placeholder="https://..."
+                  className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3 py-2 text-sm outline-none"
+                />
+              </label>
+              <label className="space-y-1 text-xs font-semibold">
+                <span className="text-[var(--text-muted)]">Message / WhatsApp Link (preferred)</span>
+                <input
+                  value={contactLink}
+                  onChange={(e) => setContactLink(e.target.value)}
+                  placeholder="https://wa.me/qr/GDXUWWFOOCPSO1"
+                  className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3 py-2 text-sm outline-none"
+                />
+              </label>
+              <label className="space-y-1 text-xs font-semibold">
+                <span className="text-[var(--text-muted)]">Phone Number (for direct call)</span>
+                <input
+                  type="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="+91 98765 43210"
                   className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3 py-2 text-sm outline-none"
                 />
               </label>
@@ -1099,17 +1147,45 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
             )}
           </div>
 
-          {onMessageMember && (
-            <button
-              onClick={() => {
-                onMessageMember(member.id);
-                onClose();
-              }}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-fg)]"
-            >
-              <MessageSquare className="h-3.5 w-3.5" /> Message
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {member.phone && (
+              <a
+                href={`tel:${member.phone.replace(/\s+/g, '')}`}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3.5 py-2 text-xs font-semibold hover:bg-[var(--accent-soft)]"
+              >
+                <Phone className="h-3.5 w-3.5 text-emerald-500" /> Call
+              </a>
+            )}
+            {member.contact_link ? (
+              <a
+                href={
+                  /^https?:\/\//i.test(member.contact_link.trim())
+                    ? member.contact_link.trim()
+                    : `https://${member.contact_link.trim()}`
+                }
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => onClose()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-fg)]"
+              >
+                <MessageSquare className="h-3.5 w-3.5" /> Message
+              </a>
+            ) : ENABLE_CHAT && onMessageMember ? (
+              <button
+                onClick={() => {
+                  onMessageMember(member.id);
+                  onClose();
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-fg)]"
+              >
+                <MessageSquare className="h-3.5 w-3.5" /> Message
+              </button>
+            ) : (
+              <span className="text-[11px] text-[var(--text-muted)]">
+                No message link added
+              </span>
+            )}
+          </div>
         </div>
       </div>
     </div>

@@ -55,6 +55,8 @@ export interface Profile {
   github_url?: string;
   linkedin_url?: string;
   portfolio_url?: string;
+  contact_link?: string;
+  phone?: string;
   expert_skills: string[];
   learning_skills: string[];
   skill_levels: Record<string, SkillLevel>;
