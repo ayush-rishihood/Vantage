@@ -14,6 +14,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+import { ENABLE_CHAT } from '../lib/supabase';
 import {
   calculateProjectContributions,
   calculateProjectProgress,
@@ -680,12 +681,18 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border)]">
-                  <button
-                    onClick={() => onDiscussIdeaInChat(idea)}
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--accent-bright)] hover:underline"
-                  >
-                    <MessageSquare className="h-3.5 w-3.5" /> Discuss in Chat
-                  </button>
+                  {ENABLE_CHAT ? (
+                    <button
+                      onClick={() => onDiscussIdeaInChat(idea)}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--accent-bright)] hover:underline"
+                    >
+                      <MessageSquare className="h-3.5 w-3.5" /> Discuss in Chat
+                    </button>
+                  ) : (
+                    <span className="text-[11px] text-[var(--text-muted)]">
+                      Community Idea
+                    </span>
+                  )}
 
                   {idea.status === 'promoted' ? (
                     <span

@@ -437,6 +437,16 @@ export const ThemeBackdrop: React.FC<ThemeBackdropProps> = ({ theme }) => {
         data-testid="vantage-ink-canvas"
         className="absolute inset-0 h-full w-full"
       />
+      {theme === 'portal' && (
+        <div className="absolute inset-0 flex items-center justify-center opacity-[0.14] blur-[8px]">
+          <img
+            src="/vantage-logo-512.png"
+            alt=""
+            className="w-72 h-72 sm:w-96 sm:h-96 object-contain select-none"
+            draggable={false}
+          />
+        </div>
+      )}
       {theme === 'sumi' && (
         <div
           className="absolute inset-0 opacity-[0.035]"

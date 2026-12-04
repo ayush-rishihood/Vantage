@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { FolderGit2, Hash, Moon, Search, Sun, User, X } from 'lucide-react';
+import { ENABLE_CHAT } from '../lib/supabase';
 import type { IdeaChannel, NavTab, Profile, Project, ThemeMode } from '../types/vantage';
 
 interface CommandPaletteProps {
@@ -60,7 +61,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
     const quickNav: { id: NavTab; label: string }[] = [
       { id: 'profile', label: 'Go to My Profile' },
-      { id: 'chat', label: 'Go to Chat & DMs' },
+      ...(ENABLE_CHAT ? [{ id: 'chat' as NavTab, label: 'Go to Chat & DMs' }] : []),
       { id: 'projects', label: 'Go to Projects & Ideas' },
       { id: 'community', label: 'Go to Community & Skills' },
     ];

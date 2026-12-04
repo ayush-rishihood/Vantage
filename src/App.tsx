@@ -13,13 +13,18 @@ import { SkeletonCard } from './components/ui/GlassPrimitives';
 import { ToastContainer, type ToastItem } from './components/ui/Toast';
 import { useThemeAndPwa } from './hooks/useThemeAndPwa';
 import { useVantageStore } from './hooks/useVantageStore';
-import { ADMIN_EMAIL } from './lib/supabase';
+import { ADMIN_EMAIL, ENABLE_CHAT } from './lib/supabase';
 import type { ChatRoomTarget, NavTab, Profile } from './types/vantage';
 
 function getInitialTab(): NavTab {
   if (typeof window === 'undefined') return 'profile';
   const param = new URLSearchParams(window.location.search).get('tab');
-  if (param === 'chat' || param === 'projects' || param === 'community' || param === 'profile') {
+  if (
+    (param === 'chat' && ENABLE_CHAT) ||
+    param === 'projects' ||
+    param === 'community' ||
+    param === 'profile'
+  ) {
     return param;
   }
   return 'profile';
@@ -122,6 +127,7 @@ export function App() {
   }, [activeRoom, snapshot.channels]);
 
   const openChatRoom = (target: ChatRoomTarget) => {
+    if (!ENABLE_CHAT) return;
     setActiveRoom(target);
     setChatInitialPane('thread');
     setActiveTab('chat');
@@ -192,7 +198,7 @@ export function App() {
             />
           )}
 
-          {activeTab === 'chat' && (
+          {ENABLE_CHAT && activeTab === 'chat' && (
             <ChatView
               channels={snapshot.channels}
               ideas={snapshot.ideas}

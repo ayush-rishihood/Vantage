@@ -13,7 +13,7 @@ import {
   type CachedSnapshot,
 } from '../lib/offlineDb';
 import { EMPTY_SNAPSHOT } from '../lib/seedData';
-import { ADMIN_EMAIL, isSupabaseConfigured, supabase } from '../lib/supabase';
+import { ADMIN_EMAIL, ENABLE_CHAT, isSupabaseConfigured, supabase } from '../lib/supabase';
 import { canManageChannels, getRemainingDailyChannels } from '../lib/syncEngine';
 import type {
   ChatMessage,
@@ -783,7 +783,9 @@ export function useVantageStore() {
         client.from('project_contribution_overrides').select('*'),
         client.from('idea_channels').select('*').order('created_at', { ascending: true }),
         client.from('ideas').select('*').order('created_at', { ascending: false }),
-        client.from('chat_messages').select('*').order('created_at', { ascending: true }),
+        ENABLE_CHAT
+          ? client.from('chat_messages').select('*').order('created_at', { ascending: true })
+          : Promise.resolve({ data: [], error: null }),
       ]);
 
       const errors = [
@@ -1265,10 +1267,15 @@ export function useVantageStore() {
       )
       .on('postgres_changes', { event: '*', schema: 'public', table: 'ideas' }, (payload) =>
         handleRealtimeChange('ideas', payload)
-      )
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_messages' }, (payload) =>
+      );
+
+    if (ENABLE_CHAT) {
+      channel.on('postgres_changes', { event: '*', schema: 'public', table: 'chat_messages' }, (payload) =>
         handleRealtimeChange('chat_messages', payload)
-      )
+      );
+    }
+
+    channel
       .subscribe((status) => {
         if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
           hadChannelFailureRef.current = true;

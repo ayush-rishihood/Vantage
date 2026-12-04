@@ -15,6 +15,8 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { ENABLE_CHAT } from '../lib/supabase';
+import { VantageLogo } from './VantageLogo';
 import {
   calculateProjectContributions,
   calculateProjectProgress,
@@ -244,30 +246,58 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
       <section className="vantage-card rounded-3xl p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
         <div className="flex items-start gap-4 sm:gap-5">
           <div className="relative shrink-0">
-            {isCustomHttpAvatar ? (
-              <img
-                src={profile.avatar_url}
-                alt={profile.full_name}
-                className="h-16 w-16 sm:h-20 sm:w-20 rounded-2xl object-cover shadow-md border border-[var(--border)]"
-              />
-            ) : (
-              <div
-                className="h-16 w-16 sm:h-20 sm:w-20 rounded-2xl flex items-center justify-center font-display text-2xl sm:text-3xl font-extrabold shadow-md border border-[var(--border)] relative overflow-hidden"
-                style={{ backgroundColor: avatarStyle.bg, color: avatarStyle.fg }}
-              >
-                <span
-                  className="absolute -bottom-3 -right-3 h-10 w-10 rounded-full opacity-40"
-                  style={{ backgroundColor: avatarStyle.accent }}
+            {profile.is_admin || profile.global_role === 'founder' ? (
+              isCustomHttpAvatar ? (
+                <>
+                  <img
+                    src={profile.avatar_url}
+                    alt={profile.full_name}
+                    className="h-16 w-16 sm:h-20 sm:w-20 rounded-2xl object-cover shadow-md border border-[var(--border-strong)]"
+                  />
+                  <span
+                    title="Vantage Founder"
+                    className="absolute -bottom-1.5 -right-1.5 h-7 w-7 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] shadow-md flex items-center justify-center"
+                  >
+                    <VantageLogo size={18} />
+                  </span>
+                </>
+              ) : (
+                <div className="h-16 w-16 sm:h-20 sm:w-20 rounded-2xl flex items-center justify-center shadow-md border border-[var(--border-strong)] bg-[var(--accent-soft)] relative overflow-hidden">
+                  <VantageLogo size={42} />
+                </div>
+              )
+            ) : isCustomHttpAvatar ? (
+              <>
+                <img
+                  src={profile.avatar_url}
+                  alt={profile.full_name}
+                  className="h-16 w-16 sm:h-20 sm:w-20 rounded-2xl object-cover shadow-md border border-[var(--border)]"
                 />
-                <span className="relative z-10">
-                  {profile.full_name.charAt(0).toUpperCase()}
-                </span>
-              </div>
+                <span
+                  title={profile.availability}
+                  className="absolute -bottom-1 -right-1 h-4 w-4 rounded-full border-2 border-[var(--bg-base)] bg-emerald-500"
+                />
+              </>
+            ) : (
+              <>
+                <div
+                  className="h-16 w-16 sm:h-20 sm:w-20 rounded-2xl flex items-center justify-center font-display text-2xl sm:text-3xl font-extrabold shadow-md border border-[var(--border)] relative overflow-hidden"
+                  style={{ backgroundColor: avatarStyle.bg, color: avatarStyle.fg }}
+                >
+                  <span
+                    className="absolute -bottom-3 -right-3 h-10 w-10 rounded-full opacity-40"
+                    style={{ backgroundColor: avatarStyle.accent }}
+                  />
+                  <span className="relative z-10">
+                    {profile.full_name.charAt(0).toUpperCase()}
+                  </span>
+                </div>
+                <span
+                  title={profile.availability}
+                  className="absolute -bottom-1 -right-1 h-4 w-4 rounded-full border-2 border-[var(--bg-base)] bg-emerald-500"
+                />
+              </>
             )}
-            <span
-              title={profile.availability}
-              className="absolute -bottom-1 -right-1 h-4 w-4 rounded-full border-2 border-[var(--bg-base)] bg-emerald-500"
-            />
           </div>
 
           <div className="space-y-1.5 min-w-0">
@@ -539,47 +569,49 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
 
         {/* Right 5 cols: Conversations + Links + Peers */}
         <div className="lg:col-span-5 space-y-6">
-          {/* Active Conversations */}
-          <div className="vantage-card rounded-3xl p-6 space-y-3.5">
-            <div className="flex items-center justify-between">
-              <h2 className="font-display text-base font-bold flex items-center gap-2">
-                <MessageSquare className="h-4 w-4 text-[var(--accent-bright)]" />
-                Jump Into Chat
-              </h2>
-              <button
-                onClick={() => onOpenChatRoom({ kind: 'channel', channelId: channels[0]?.id ?? '' })}
-                className="text-xs font-semibold text-[var(--accent-bright)] hover:underline"
-              >
-                Open Chat
-              </button>
-            </div>
-            <div className="space-y-2">
-              {channelPreviews.map(({ channel, unread, latest }) => (
+          {/* Active Conversations (hidden when Chat is disabled) */}
+          {ENABLE_CHAT && (
+            <div className="vantage-card rounded-3xl p-6 space-y-3.5">
+              <div className="flex items-center justify-between">
+                <h2 className="font-display text-base font-bold flex items-center gap-2">
+                  <MessageSquare className="h-4 w-4 text-[var(--accent-bright)]" />
+                  Jump Into Chat
+                </h2>
                 <button
-                  key={channel.id}
-                  onClick={() =>
-                    onOpenChatRoom({ kind: 'channel', channelId: channel.id })
-                  }
-                  className="flex w-full items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3.5 py-2.5 text-left hover:border-[var(--border-strong)] transition"
+                  onClick={() => onOpenChatRoom({ kind: 'channel', channelId: channels[0]?.id ?? '' })}
+                  className="text-xs font-semibold text-[var(--accent-bright)] hover:underline"
                 >
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold flex items-center gap-1">
-                      <Hash className="h-3 w-3 text-[var(--accent-bright)]" />
-                      {channel.name}
-                    </p>
-                    <p className="text-[11px] text-[var(--text-muted)] truncate mt-0.5">
-                      {latest?.content ?? channel.description}
-                    </p>
-                  </div>
-                  {unread > 0 && (
-                    <span className="rounded-full bg-blue-500 px-2 py-0.5 text-[10px] font-bold text-white tabular-nums shrink-0">
-                      {unread}
-                    </span>
-                  )}
+                  Open Chat
                 </button>
-              ))}
+              </div>
+              <div className="space-y-2">
+                {channelPreviews.map(({ channel, unread, latest }) => (
+                  <button
+                    key={channel.id}
+                    onClick={() =>
+                      onOpenChatRoom({ kind: 'channel', channelId: channel.id })
+                    }
+                    className="flex w-full items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3.5 py-2.5 text-left hover:border-[var(--border-strong)] transition"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold flex items-center gap-1">
+                        <Hash className="h-3 w-3 text-[var(--accent-bright)]" />
+                        {channel.name}
+                      </p>
+                      <p className="text-[11px] text-[var(--text-muted)] truncate mt-0.5">
+                        {latest?.content ?? channel.description}
+                      </p>
+                    </div>
+                    {unread > 0 && (
+                      <span className="rounded-full bg-blue-500 px-2 py-0.5 text-[10px] font-bold text-white tabular-nums shrink-0">
+                        {unread}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Links */}
           {(profile.github_url || profile.linkedin_url || profile.portfolio_url) && (
@@ -640,12 +672,14 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
                       {peer.role_title}
                     </p>
                   </button>
-                  <button
-                    onClick={() => onOpenChatRoom({ kind: 'dm', peerId: peer.id })}
-                    className="rounded-xl bg-[var(--accent-soft)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--accent-bright)] hover:opacity-90"
-                  >
-                    Message
-                  </button>
+                  {ENABLE_CHAT && (
+                    <button
+                      onClick={() => onOpenChatRoom({ kind: 'dm', peerId: peer.id })}
+                      className="rounded-xl bg-[var(--accent-soft)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--accent-bright)] hover:opacity-90"
+                    >
+                      Message
+                    </button>
+                  )}
                 </div>
               ))}
             </div>

@@ -17,6 +17,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { VantageLogo } from './VantageLogo';
+import { ENABLE_CHAT } from '../lib/supabase';
 import type { NavTab, Profile, ThemeMode } from '../types/vantage';
 
 interface AppShellProps {
@@ -90,12 +91,16 @@ export const AppShell: React.FC<AppShellProps> = ({
     badge?: number;
   }[] = [
     { id: 'profile', label: 'Profile', icon: <User className="h-4 w-4 shrink-0" /> },
-    {
-      id: 'chat',
-      label: 'Chat',
-      icon: <MessageSquare className="h-4 w-4 shrink-0" />,
-      badge: unreadChatCount > 0 ? unreadChatCount : undefined,
-    },
+    ...(ENABLE_CHAT
+      ? [
+          {
+            id: 'chat' as NavTab,
+            label: 'Chat',
+            icon: <MessageSquare className="h-4 w-4 shrink-0" />,
+            badge: unreadChatCount > 0 ? unreadChatCount : undefined,
+          },
+        ]
+      : []),
     { id: 'projects', label: 'Projects', icon: <FolderGit2 className="h-4 w-4 shrink-0" /> },
     { id: 'community', label: 'Community', icon: <Compass className="h-4 w-4 shrink-0" /> },
   ];
@@ -325,11 +330,16 @@ export const AppShell: React.FC<AppShellProps> = ({
               collapsed ? 'justify-center' : 'justify-between'
             } gap-2 rounded-2xl border border-[var(--border)] bg-[var(--bg-elevated)] p-2.5`}
           >
+            {(currentUser.is_admin || currentUser.global_role === 'founder') && (
+              <div className="h-8 w-8 rounded-xl bg-[var(--accent-soft)] border border-[var(--border-strong)] flex items-center justify-center shrink-0">
+                <VantageLogo size={20} theme={theme} />
+              </div>
+            )}
             {!collapsed && (
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <p className="truncate text-xs font-semibold">{currentUser.full_name}</p>
                 <p className="truncate text-[11px] text-[var(--text-muted)]">
-                  {isAdmin ? 'Sole Admin' : currentUser.role_title}
+                  {isAdmin ? 'Founder' : currentUser.role_title}
                 </p>
               </div>
             )}
