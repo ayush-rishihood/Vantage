@@ -8,3 +8,4 @@ test-results/
 src-tauri/target/
 *.tsbuildinfo
 .DS_Store
+darktheme.mp4
