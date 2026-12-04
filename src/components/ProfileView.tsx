@@ -145,10 +145,11 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
     );
     return projects.filter(
       (p) =>
-        p.lead_id === profile.id ||
-        p.created_by === profile.id ||
-        taskProjIds.has(p.id) ||
-        memberProjIds.has(p.id)
+        (p.approval_status ?? 'approved') === 'approved' &&
+        (p.lead_id === profile.id ||
+          p.created_by === profile.id ||
+          taskProjIds.has(p.id) ||
+          memberProjIds.has(p.id))
     );
   }, [projects, projectMembers, tasks, profile.id]);
 

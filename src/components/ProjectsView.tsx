@@ -54,6 +54,7 @@ interface ProjectsViewProps {
   channels: IdeaChannel[];
   currentUserId: string;
   isAdmin: boolean;
+  canModerate?: boolean;
   initialProjectId?: string;
   onCreateProject: (input: {
     title: string;
@@ -64,6 +65,10 @@ interface ProjectsViewProps {
     repo_url?: string;
     tech_stack: string[];
   }) => Promise<unknown>;
+  onReviewProjectProposal?: (
+    projectId: string,
+    decision: 'approved' | 'rejected'
+  ) => Promise<void>;
   onUpdateProject?: (
     projectId: string,
     updates: {
@@ -146,8 +151,10 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   channels,
   currentUserId,
   isAdmin,
+  canModerate = isAdmin,
   initialProjectId,
   onCreateProject,
+  onReviewProjectProposal,
   onUpdateProject,
   onDeleteProject,
   onSetProjectMemberRole,
@@ -241,8 +248,23 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
     [profiles]
   );
 
+  const approvedProjects = useMemo(
+    () => projects.filter((p) => (p.approval_status ?? 'approved') === 'approved'),
+    [projects]
+  );
+
+  const pendingProjects = useMemo(
+    () => projects.filter((p) => p.approval_status === 'pending'),
+    [projects]
+  );
+
+  const myPendingProjects = useMemo(
+    () => pendingProjects.filter((p) => p.created_by === currentUserId),
+    [pendingProjects, currentUserId]
+  );
+
   const activeProject =
-    projects.find((p) => p.id === selectedId) ?? projects[0] ?? null;
+    approvedProjects.find((p) => p.id === selectedId) ?? approvedProjects[0] ?? null;
 
   const projectTasks = useMemo(() => {
     if (!activeProject) return [];
@@ -399,7 +421,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             }`}
           >
-            Active Projects ({projects.length})
+            Active Projects ({approvedProjects.length})
           </button>
           <button
             onClick={() => setSubView('ideas')}
@@ -426,9 +448,61 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 
       {subView === 'projects' ? (
         <>
+          {/* Pending Project Proposals (Admin/Steward review or Builder's own pending) */}
+          {canModerate && pendingProjects.length > 0 && onReviewProjectProposal && (
+            <div className="vantage-card rounded-3xl p-5 space-y-3 border border-amber-500/30">
+              <p className="text-xs font-bold uppercase tracking-wider text-amber-400">
+                Pending Project Approvals ({pendingProjects.length})
+              </p>
+              <div className="grid sm:grid-cols-2 gap-3">
+                {pendingProjects.map((pp) => {
+                  const creator = profiles.find((m) => m.id === pp.created_by);
+                  return (
+                    <div
+                      key={pp.id}
+                      className="rounded-2xl border border-[var(--border)] bg-[var(--bg-elevated)] p-3.5 flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold truncate">{pp.title}</p>
+                        <p className="text-[11px] text-[var(--text-muted)] truncate">
+                          By {creator?.full_name ?? 'Builder'} ·{' '}
+                          {pp.is_public === false ? 'Closed' : 'Open'}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => void onReviewProjectProposal(pp.id, 'approved')}
+                          className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:opacity-90"
+                        >
+                          Approve
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void onReviewProjectProposal(pp.id, 'rejected')}
+                          className="rounded-lg border border-rose-500/30 px-2.5 py-1 text-[11px] font-semibold text-rose-400 hover:bg-rose-500/10"
+                        >
+                          Decline
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {!canModerate && myPendingProjects.length > 0 && (
+            <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
+              <strong>Pending Approval:</strong>{' '}
+              {myPendingProjects.map((p) => p.title).join(', ')} — waiting for Admin or Steward
+              approval. Once approved, you will automatically enter the project.
+            </div>
+          )}
+
           {/* Project Selector Cards */}
           <div className="flex gap-2.5 overflow-x-auto pb-1">
-            {projects.map((p) => {
+            {approvedProjects.map((p) => {
               const pct = calculateProjectProgress(tasks, p.id);
               const active = activeProject?.id === p.id;
               return (
@@ -1192,11 +1266,19 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
             className="vantage-card w-full max-w-lg rounded-3xl p-6 space-y-4"
           >
             <div className="flex items-center justify-between">
-              <h2 className="font-display text-lg font-extrabold">Launch New Project</h2>
+              <h2 className="font-display text-lg font-extrabold">
+                {canModerate ? 'Launch New Project' : 'Request New Project'}
+              </h2>
               <button type="button" onClick={() => setShowNewProject(false)}>
                 <X className="h-4 w-4" />
               </button>
             </div>
+            {!canModerate && (
+              <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
+                Builders need Admin or Steward approval to start a project directly. Once approved,
+                you will automatically enter it.
+              </p>
+            )}
             <input
               required
               value={pTitle}

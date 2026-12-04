@@ -327,6 +327,38 @@ function applyOutboxOverlay(base: CachedSnapshot, outbox: OutboxMutation[]): Cac
         next = { ...next, projectMembers: updatedList };
         break;
       }
+      case 'review_project_proposal': {
+        const targetProj = next.projects.find((p) => p.id === mut.payload.project_id);
+        next = {
+          ...next,
+          projects: next.projects.map((p) =>
+            p.id === mut.payload.project_id
+              ? { ...p, approval_status: mut.payload.decision }
+              : p
+          ),
+        };
+        if (targetProj?.created_by && mut.payload.decision === 'approved') {
+          const exists = (next.projectMembers ?? []).some(
+            (pm) => pm.project_id === targetProj.id && pm.profile_id === targetProj.created_by
+          );
+          if (!exists) {
+            next = {
+              ...next,
+              projectMembers: [
+                ...(next.projectMembers ?? []),
+                {
+                  id: `pm-${targetProj.id}-${targetProj.created_by}`,
+                  project_id: targetProj.id,
+                  profile_id: targetProj.created_by,
+                  role: 'builder',
+                  joined_at: mut.created_at,
+                },
+              ],
+            };
+          }
+        }
+        break;
+      }
       case 'remove_project_member': {
         next = {
           ...next,
@@ -570,6 +602,12 @@ async function executeRemoteMutation(mut: OutboxMutation): Promise<RemoteMutatio
       }
       case 'create_project': {
         return client.from('projects').insert(mut.payload.project);
+      }
+      case 'review_project_proposal': {
+        return client.rpc('review_project_proposal', {
+          p_project_id: mut.payload.project_id,
+          p_decision: mut.payload.decision,
+        });
       }
       case 'update_project': {
         return client
@@ -1656,12 +1694,14 @@ export function useVantageStore() {
       const uid = currentUserIdRef.current;
       if (!uid) return null;
       const now = new Date().toISOString();
+      const isApprovedImmediately = canModerate;
       const project: Project = {
         id: createUuid(),
         title: input.title,
         tagline: input.tagline,
         description: input.description,
         status: 'in_progress',
+        approval_status: isApprovedImmediately ? 'approved' : 'pending',
         is_public: input.is_public ?? true,
         live_url: input.live_url ?? '',
         repo_url: input.repo_url ?? '',
@@ -1671,15 +1711,77 @@ export function useVantageStore() {
         created_at: now,
         updated_at: now,
       };
-      updateSnapshot((prev) => ({
-        ...prev,
-        projects: [project, ...prev.projects],
-      }));
+      updateSnapshot((prev) => {
+        const nextMembers = prev.projectMembers ?? [];
+        const withCreator =
+          isApprovedImmediately &&
+          !nextMembers.some((pm) => pm.project_id === project.id && pm.profile_id === uid)
+            ? [
+                ...nextMembers,
+                {
+                  id: `pm-${project.id}-${uid}`,
+                  project_id: project.id,
+                  profile_id: uid,
+                  role: 'project_lead' as const,
+                  joined_at: now,
+                },
+              ]
+            : nextMembers;
+        return {
+          ...prev,
+          projects: [project, ...prev.projects],
+          projectMembers: withCreator,
+        };
+      });
 
       await dispatchMutation('create_project', { project });
       return project;
     },
-    [updateSnapshot, dispatchMutation]
+    [canModerate, updateSnapshot, dispatchMutation]
+  );
+
+  const reviewProjectProposal = useCallback(
+    async (projectId: string, decision: 'approved' | 'rejected') => {
+      if (!canModerate) return;
+      const targetProj = snapshotRef.current.projects.find((p) => p.id === projectId);
+      if (!targetProj) return;
+      const now = new Date().toISOString();
+
+      updateSnapshot((prev) => {
+        const nextProjects = prev.projects.map((p) =>
+          p.id === projectId ? { ...p, approval_status: decision, updated_at: now } : p
+        );
+        let nextMembers = prev.projectMembers ?? [];
+        if (decision === 'approved' && targetProj.created_by) {
+          const exists = nextMembers.some(
+            (pm) => pm.project_id === projectId && pm.profile_id === targetProj.created_by
+          );
+          if (!exists) {
+            nextMembers = [
+              ...nextMembers,
+              {
+                id: `pm-${projectId}-${targetProj.created_by}`,
+                project_id: projectId,
+                profile_id: targetProj.created_by,
+                role: 'builder',
+                joined_at: now,
+              },
+            ];
+          }
+        }
+        return {
+          ...prev,
+          projects: nextProjects,
+          projectMembers: nextMembers,
+        };
+      });
+
+      await dispatchMutation('review_project_proposal', {
+        project_id: projectId,
+        decision,
+      });
+    },
+    [canModerate, updateSnapshot, dispatchMutation]
   );
 
   const updateProjectStatus = useCallback(
@@ -2423,6 +2525,7 @@ export function useVantageStore() {
     refresh,
     updateMyProfile,
     createProject,
+    reviewProjectProposal,
     updateProject,
     deleteProject,
     updateProjectStatus,

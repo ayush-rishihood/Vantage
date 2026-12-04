@@ -59,6 +59,7 @@ export function App() {
     signOut,
     updateMyProfile,
     createProject,
+    reviewProjectProposal,
     updateProject,
     deleteProject,
     addProjectTask,
@@ -244,8 +245,10 @@ export function App() {
               channels={snapshot.channels}
               currentUserId={currentUser.id}
               isAdmin={isAdmin}
+              canModerate={canModerate}
               initialProjectId={focusedProjectId}
               onCreateProject={createProject}
+              onReviewProjectProposal={reviewProjectProposal}
               onUpdateProject={updateProject}
               onDeleteProject={deleteProject}
               onSetProjectMemberRole={setProjectMemberRole}

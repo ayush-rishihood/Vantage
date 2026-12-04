@@ -89,6 +89,7 @@ export interface Project {
   tagline: string;
   description: string;
   status: ProjectStatus;
+  approval_status?: 'pending' | 'approved' | 'rejected';
   is_public?: boolean;
   live_url?: string;
   repo_url?: string;
@@ -257,6 +258,7 @@ export interface OutboxPayloadMap {
   update_project_task: { id: string; updates: ProjectTaskUpdate };
   delete_project_task: { id: string };
   create_project: { project: Project };
+  review_project_proposal: { project_id: string; decision: 'approved' | 'rejected' };
   update_project: {
     id: string;
     updates: Partial<
