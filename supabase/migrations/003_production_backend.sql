@@ -246,10 +246,12 @@ as $$
 $$;
 
 -- RLS Policies
+drop policy if exists "Approved members view project memberships" on public.project_members;
 create policy "Approved members view project memberships"
   on public.project_members for select
   using (public.is_approved_member());
 
+drop policy if exists "Admin or project lead manages project members" on public.project_members;
 create policy "Admin or project lead manages project members"
   on public.project_members for all
   using (
@@ -262,18 +264,22 @@ create policy "Admin or project lead manages project members"
     )
   );
 
+drop policy if exists "Approved members read idea votes" on public.idea_votes;
 create policy "Approved members read idea votes"
   on public.idea_votes for select
   using (public.is_approved_member());
 
+drop policy if exists "Approved members manage own idea votes" on public.idea_votes;
 create policy "Approved members manage own idea votes"
   on public.idea_votes for insert
   with check (public.is_approved_member() and auth.uid() = profile_id);
 
+drop policy if exists "Approved members delete own idea votes" on public.idea_votes;
 create policy "Approved members delete own idea votes"
   on public.idea_votes for delete
   using (public.is_approved_member() and auth.uid() = profile_id);
 
+drop policy if exists "Approved members view public or joined chat channels" on public.chat_channels;
 create policy "Approved members view public or joined chat channels"
   on public.chat_channels for select
   using (
@@ -288,53 +294,76 @@ create policy "Approved members view public or joined chat channels"
     )
   );
 
+drop policy if exists "Approved members create chat channels" on public.chat_channels;
 create policy "Approved members create chat channels"
   on public.chat_channels for insert
   with check (public.is_approved_member());
 
+drop policy if exists "Channel members view own memberships" on public.channel_members;
 create policy "Channel members view own memberships"
   on public.channel_members for select
   using (public.is_approved_member() and (profile_id = auth.uid() or public.is_vantage_admin()));
 
+drop policy if exists "Participants view direct conversations" on public.direct_conversations;
 create policy "Participants view direct conversations"
   on public.direct_conversations for select
   using (public.is_approved_member() and (user_low = auth.uid() or user_high = auth.uid()));
 
+drop policy if exists "Approved members read reactions" on public.message_reactions;
 create policy "Approved members read reactions"
   on public.message_reactions for select
   using (public.is_approved_member());
 
+drop policy if exists "Approved members manage own reactions" on public.message_reactions;
 create policy "Approved members manage own reactions"
   on public.message_reactions for insert
   with check (public.is_approved_member() and auth.uid() = profile_id);
 
+drop policy if exists "Approved members remove own reactions" on public.message_reactions;
 create policy "Approved members remove own reactions"
   on public.message_reactions for delete
   using (public.is_approved_member() and auth.uid() = profile_id);
 
+drop policy if exists "Approved members view authorized attachments" on public.message_attachments;
 create policy "Approved members view authorized attachments"
   on public.message_attachments for select
   using (public.is_approved_member());
 
+drop policy if exists "Approved members upload own attachments" on public.message_attachments;
 create policy "Approved members upload own attachments"
   on public.message_attachments for insert
   with check (public.is_approved_member() and auth.uid() = uploader_id);
 
+drop policy if exists "Users read and mark own notifications" on public.notifications;
 create policy "Users read and mark own notifications"
   on public.notifications for select
   using (auth.uid() = recipient_id);
 
+drop policy if exists "Users update own notifications" on public.notifications;
 create policy "Users update own notifications"
   on public.notifications for update
   using (auth.uid() = recipient_id);
 
+drop policy if exists "Only sole admin reads audit logs" on public.audit_logs;
 create policy "Only sole admin reads audit logs"
   on public.audit_logs for select
   using (public.is_vantage_admin());
 
 -- Realtime publications for new tables (excluding audit_logs & private data)
-alter publication supabase_realtime add table
-  public.idea_votes,
-  public.chat_channels,
-  public.message_reactions,
-  public.notifications;
+do $$
+declare
+  tbl text;
+begin
+  foreach tbl in array array[
+    'idea_votes',
+    'chat_channels',
+    'message_reactions',
+    'notifications'
+  ] loop
+    begin
+      execute format('alter publication supabase_realtime add table public.%I', tbl);
+    exception when duplicate_object then
+      null;
+    end;
+  end loop;
+end $$;
