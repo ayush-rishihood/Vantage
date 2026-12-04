@@ -185,91 +185,111 @@ alter table public.ideas enable row level security;
 alter table public.chat_messages enable row level security;
 
 -- PROFILES POLICIES
+drop policy if exists "Users can view own profile or approved members can view all" on public.profiles;
 create policy "Users can view own profile or approved members can view all"
   on public.profiles for select
   using (auth.uid() = id or public.is_approved_member());
 
+drop policy if exists "Users can update own non-privileged profile fields" on public.profiles;
 create policy "Users can update own non-privileged profile fields"
   on public.profiles for update
   using (auth.uid() = id and status = 'approved')
   with check (auth.uid() = id and status = 'approved' and is_admin = (select p.is_admin from public.profiles p where p.id = auth.uid()));
 
+drop policy if exists "Sole admin can manage all profiles" on public.profiles;
 create policy "Sole admin can manage all profiles"
   on public.profiles for all
   using (public.is_vantage_admin())
   with check (public.is_vantage_admin());
 
 -- PROJECTS POLICIES
+drop policy if exists "Approved members can view projects" on public.projects;
 create policy "Approved members can view projects"
   on public.projects for select
   using (public.is_approved_member());
 
+drop policy if exists "Approved members can create and update projects" on public.projects;
 create policy "Approved members can create and update projects"
   on public.projects for insert
   with check (public.is_approved_member());
 
+drop policy if exists "Approved members can update projects" on public.projects;
 create policy "Approved members can update projects"
   on public.projects for update
   using (public.is_approved_member());
 
+drop policy if exists "Sole admin can delete projects" on public.projects;
 create policy "Sole admin can delete projects"
   on public.projects for delete
   using (public.is_vantage_admin());
 
 -- PROJECT TASKS POLICIES
+drop policy if exists "Approved members can view tasks" on public.project_tasks;
 create policy "Approved members can view tasks"
   on public.project_tasks for select
   using (public.is_approved_member());
 
+drop policy if exists "Approved members can insert tasks" on public.project_tasks;
 create policy "Approved members can insert tasks"
   on public.project_tasks for insert
   with check (public.is_approved_member());
 
+drop policy if exists "Approved members can update tasks" on public.project_tasks;
 create policy "Approved members can update tasks"
   on public.project_tasks for update
   using (public.is_approved_member());
 
+drop policy if exists "Sole admin or lead can delete tasks" on public.project_tasks;
 create policy "Sole admin or lead can delete tasks"
   on public.project_tasks for delete
   using (public.is_vantage_admin());
 
 -- CONTRIBUTION OVERRIDES POLICIES (Admin only write, approved members read)
+drop policy if exists "Approved members can view contribution overrides" on public.project_contribution_overrides;
 create policy "Approved members can view contribution overrides"
   on public.project_contribution_overrides for select
   using (public.is_approved_member());
 
+drop policy if exists "Sole admin can manage contribution overrides" on public.project_contribution_overrides;
 create policy "Sole admin can manage contribution overrides"
   on public.project_contribution_overrides for all
   using (public.is_vantage_admin())
   with check (public.is_vantage_admin());
 
 -- IDEA CHANNELS POLICIES
+drop policy if exists "Approved members can view idea channels" on public.idea_channels;
 create policy "Approved members can view idea channels"
   on public.idea_channels for select
   using (public.is_approved_member());
 
+drop policy if exists "Approved members can create idea channels" on public.idea_channels;
 create policy "Approved members can create idea channels"
   on public.idea_channels for insert
   with check (public.is_approved_member());
 
 -- IDEAS POLICIES
+drop policy if exists "Approved members can view ideas" on public.ideas;
 create policy "Approved members can view ideas"
   on public.ideas for select
   using (public.is_approved_member());
 
+drop policy if exists "Approved members can post and upvote ideas" on public.ideas;
 create policy "Approved members can post and upvote ideas"
   on public.ideas for insert
   with check (public.is_approved_member());
 
+drop policy if exists "Approved members can update ideas" on public.ideas;
 create policy "Approved members can update ideas"
   on public.ideas for update
   using (public.is_approved_member());
 
 -- CHAT MESSAGES POLICIES
+drop policy if exists "Approved members can view chat messages" on public.chat_messages;
 create policy "Approved members can view chat messages"
   on public.chat_messages for select
   using (public.is_approved_member());
 
+drop policy if exists "Approved members can send chat messages" on public.chat_messages;
 create policy "Approved members can send chat messages"
   on public.chat_messages for insert
   with check (public.is_approved_member() and auth.uid() = author_id);
@@ -284,10 +304,22 @@ values
 on conflict (slug) do nothing;
 
 -- 11. ENABLE REALTIME FOR LIVE 100-MEMBER SYNC
-alter publication supabase_realtime add table
-  public.profiles,
-  public.projects,
-  public.project_tasks,
-  public.project_contribution_overrides,
-  public.ideas,
-  public.chat_messages;
+do $$
+declare
+  tbl text;
+begin
+  foreach tbl in array array[
+    'profiles',
+    'projects',
+    'project_tasks',
+    'project_contribution_overrides',
+    'ideas',
+    'chat_messages'
+  ] loop
+    begin
+      execute format('alter publication supabase_realtime add table public.%I', tbl);
+    exception when duplicate_object then
+      null;
+    end;
+  end loop;
+end $$;
