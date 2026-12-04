@@ -42,6 +42,7 @@ export function App() {
     snapshot,
     currentUser,
     isAdmin,
+    canModerate,
     isOnline,
     isSyncing,
     outboxCount,
@@ -65,6 +66,7 @@ export function App() {
     toggleMessageReaction,
     markRoomRead,
     setMemberStatus,
+    setMemberRole,
     flushOutbox,
   } = useVantageStore();
 
@@ -250,11 +252,13 @@ export function App() {
             />
           )}
 
-          {activeTab === 'admin' && isAdmin && (
+          {activeTab === 'admin' && canModerate && (
             <AdminConsoleView
               profiles={snapshot.profiles}
               adminEmail={ADMIN_EMAIL}
+              isFounder={isAdmin}
               onSetMemberStatus={setMemberStatus}
+              onSetMemberRole={setMemberRole}
               onNotify={pushToast}
             />
           )}

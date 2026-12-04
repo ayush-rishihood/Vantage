@@ -5,10 +5,12 @@ import {
 } from '../lib/contribution';
 import {
   canAccessResource,
+  canManageProject,
   classifySyncError,
   computeBackoffDelayMs,
   deduplicateById,
   detectServerConflict,
+  getRoleDisplayLabel,
 } from '../lib/syncEngine';
 import {
   MAX_ATTACHMENT_BYTES,
@@ -76,13 +78,27 @@ describe('Vantage11 Sync Engine & Security Boundaries', () => {
     expect(deduped.map((i) => i.id)).toEqual(['m1', 'm2']);
   });
 
-  it('enforces role boundaries for approved, pending, rejected, removed, and admin', () => {
-    expect(canAccessResource('pending', false, 'approved')).toBe(false);
-    expect(canAccessResource('rejected', false, 'approved')).toBe(false);
-    expect(canAccessResource('removed', false, 'approved')).toBe(false);
-    expect(canAccessResource('approved', false, 'approved')).toBe(true);
-    expect(canAccessResource('approved', false, 'admin')).toBe(false);
-    expect(canAccessResource('approved', true, 'admin')).toBe(true);
+  it('enforces role boundaries for approved, pending, rejected, removed, steward, and founder', () => {
+    expect(canAccessResource('pending', false, 'approved', 'builder')).toBe(false);
+    expect(canAccessResource('rejected', false, 'approved', 'builder')).toBe(false);
+    expect(canAccessResource('removed', false, 'approved', 'builder')).toBe(false);
+    expect(canAccessResource('approved', false, 'approved', 'builder')).toBe(true);
+    expect(canAccessResource('approved', false, 'steward', 'builder')).toBe(false);
+    expect(canAccessResource('approved', false, 'steward', 'steward')).toBe(true);
+    expect(canAccessResource('approved', false, 'admin', 'steward')).toBe(false);
+    expect(canAccessResource('approved', true, 'admin', 'founder')).toBe(true);
+
+    expect(getRoleDisplayLabel('founder', true)).toBe('Founder');
+    expect(getRoleDisplayLabel('steward', false)).toBe('Steward');
+    expect(getRoleDisplayLabel('builder', false)).toBe('Builder');
+
+    const members = [
+      { id: 'pm1', project_id: 'p1', profile_id: 'u1', role: 'project_lead' as const, joined_at: '' },
+      { id: 'pm2', project_id: 'p1', profile_id: 'u2', role: 'builder' as const, joined_at: '' },
+    ];
+    expect(canManageProject('u1', false, 'p1', members)).toBe(true);
+    expect(canManageProject('u2', false, 'p1', members)).toBe(false);
+    expect(canManageProject('u2', true, 'p1', members)).toBe(true);
   });
 
   it('validates chat bodies, profile updates, and attachment uploads safely', () => {

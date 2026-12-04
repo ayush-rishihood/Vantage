@@ -19,6 +19,7 @@ import { ADMIN_EMAIL, isSupabaseConfigured, supabase } from '../lib/supabase';
 import type {
   ChatMessage,
   ContributionOverride,
+  GlobalRole,
   Idea,
   IdeaChannel,
   MemberStatus,
@@ -27,6 +28,8 @@ import type {
   OutboxPayloadMap,
   Profile,
   Project,
+  ProjectMember,
+  ProjectMemberRole,
   ProjectStatus,
   ProjectTask,
   ProjectTaskUpdate,
@@ -296,6 +299,44 @@ function applyOutboxOverlay(base: CachedSnapshot, outbox: OutboxMutation[]): Cac
         };
         break;
       }
+      case 'admin_member_role': {
+        next = {
+          ...next,
+          profiles: next.profiles.map((p) =>
+            p.id === mut.payload.id
+              ? { ...p, global_role: mut.payload.global_role }
+              : p
+          ),
+        };
+        break;
+      }
+      case 'set_project_member_role': {
+        const list = next.projectMembers ?? [];
+        const exists = list.some(
+          (pm) =>
+            pm.project_id === mut.payload.project_id &&
+            pm.profile_id === mut.payload.profile_id
+        );
+        const updatedList: ProjectMember[] = exists
+          ? list.map((pm) =>
+              pm.project_id === mut.payload.project_id &&
+              pm.profile_id === mut.payload.profile_id
+                ? { ...pm, role: mut.payload.role }
+                : pm
+            )
+          : [
+              ...list,
+              {
+                id: `pm-${mut.payload.project_id}-${mut.payload.profile_id}`,
+                project_id: mut.payload.project_id,
+                profile_id: mut.payload.profile_id,
+                role: mut.payload.role,
+                joined_at: mut.created_at,
+              },
+            ];
+        next = { ...next, projectMembers: updatedList };
+        break;
+      }
       case 'admin_override_contribution': {
         next = {
           ...next,
@@ -465,10 +506,10 @@ async function executeRemoteMutation(mut: OutboxMutation): Promise<RemoteMutatio
         return client.from('project_tasks').insert(mut.payload.task);
       }
       case 'verify_task': {
-        return client
-          .from('project_tasks')
-          .update({ verified_by_admin: mut.payload.verified_by_admin })
-          .eq('id', mut.payload.id);
+        return client.rpc('admin_verify_task', {
+          target_task_id: mut.payload.id,
+          verified: mut.payload.verified_by_admin,
+        });
       }
       case 'update_project_task': {
         return client
@@ -578,15 +619,33 @@ async function executeRemoteMutation(mut: OutboxMutation): Promise<RemoteMutatio
         return res;
       }
       case 'admin_member_status': {
-        return client
-          .from('profiles')
-          .update({ status: mut.payload.status })
-          .eq('id', mut.payload.id);
+        return client.rpc('admin_set_member_status', {
+          target_user_id: mut.payload.id,
+          new_status: mut.payload.status,
+          p_reason: mut.payload.reason ?? '',
+        });
+      }
+      case 'admin_member_role': {
+        return client.rpc('admin_set_member_role', {
+          target_user_id: mut.payload.id,
+          new_role: mut.payload.global_role,
+          p_reason: mut.payload.reason ?? '',
+        });
+      }
+      case 'set_project_member_role': {
+        return client.rpc('set_project_member_role', {
+          p_project_id: mut.payload.project_id,
+          p_profile_id: mut.payload.profile_id,
+          p_role: mut.payload.role,
+        });
       }
       case 'admin_override_contribution': {
-        return client
-          .from('project_contribution_overrides')
-          .upsert(mut.payload.override, { onConflict: 'project_id,user_id' });
+        return client.rpc('admin_set_contribution_override', {
+          p_project_id: mut.payload.override.project_id,
+          p_user_id: mut.payload.override.user_id,
+          p_override_pct: mut.payload.override.override_pct,
+          p_note: mut.payload.override.note ?? '',
+        });
       }
     }
   };
@@ -1248,6 +1307,16 @@ export function useVantageStore() {
     [currentUser]
   );
 
+  const isSteward = useMemo(
+    () =>
+      !isAdmin &&
+      currentUser?.status === 'approved' &&
+      currentUser?.global_role === 'steward',
+    [isAdmin, currentUser]
+  );
+
+  const canModerate = isAdmin || isSteward;
+
   const dispatchMutation = useCallback(
     async <K extends OutboxMutationType>(type: K, payload: OutboxPayloadMap[K]) => {
       if (!isSupabaseConfigured || !supabase) return;
@@ -1513,7 +1582,7 @@ export function useVantageStore() {
 
   const verifyProjectTask = useCallback(
     async (taskId: string) => {
-      if (!isAdmin) return;
+      if (!canModerate) return;
       const target = snapshotRef.current.tasks.find((t) => t.id === taskId);
       if (!target) return;
       const verified_by_admin = !target.verified_by_admin;
@@ -1526,7 +1595,7 @@ export function useVantageStore() {
 
       await dispatchMutation('verify_task', { id: taskId, verified_by_admin });
     },
-    [isAdmin, updateSnapshot, dispatchMutation]
+    [canModerate, updateSnapshot, dispatchMutation]
   );
 
   const updateProjectTask = useCallback(
@@ -1854,10 +1923,11 @@ export function useVantageStore() {
     void saveRoomReadTimestamp(uid, roomKey, nextTs);
   }, []);
 
-  // Single-Admin Gatekeeper Actions (vantage6174@gmail.com only)
+  // Single-Admin Gatekeeper Actions (vantage6174@gmail.com + Stewards for pending approvals)
   const setMemberStatus = useCallback(
-    async (memberId: string, status: MemberStatus, _reason?: string) => {
-      if (!isAdmin) return;
+    async (memberId: string, status: MemberStatus, reason?: string) => {
+      if (!canModerate) return;
+      if (!isAdmin && (status === 'removed' || status === 'pending')) return;
       const updated_at = new Date().toISOString();
       updateSnapshot((prev) => ({
         ...prev,
@@ -1866,9 +1936,65 @@ export function useVantageStore() {
         ),
       }));
 
-      await dispatchMutation('admin_member_status', { id: memberId, status });
+      await dispatchMutation('admin_member_status', { id: memberId, status, reason });
+    },
+    [canModerate, isAdmin, updateSnapshot, dispatchMutation]
+  );
+
+  const setMemberRole = useCallback(
+    async (memberId: string, globalRole: GlobalRole, reason?: string) => {
+      if (!isAdmin) return;
+      const updated_at = new Date().toISOString();
+      updateSnapshot((prev) => ({
+        ...prev,
+        profiles: prev.profiles.map((p) =>
+          p.id === memberId ? { ...p, global_role: globalRole, updated_at } : p
+        ),
+      }));
+
+      await dispatchMutation('admin_member_role', {
+        id: memberId,
+        global_role: globalRole,
+        reason,
+      });
     },
     [isAdmin, updateSnapshot, dispatchMutation]
+  );
+
+  const setProjectMemberRole = useCallback(
+    async (projectId: string, profileId: string, role: ProjectMemberRole) => {
+      const now = new Date().toISOString();
+      updateSnapshot((prev) => {
+        const list = prev.projectMembers ?? [];
+        const exists = list.some(
+          (pm) => pm.project_id === projectId && pm.profile_id === profileId
+        );
+        const nextList: ProjectMember[] = exists
+          ? list.map((pm) =>
+              pm.project_id === projectId && pm.profile_id === profileId
+                ? { ...pm, role }
+                : pm
+            )
+          : [
+              ...list,
+              {
+                id: `pm-${projectId}-${profileId}`,
+                project_id: projectId,
+                profile_id: profileId,
+                role,
+                joined_at: now,
+              },
+            ];
+        return { ...prev, projectMembers: nextList };
+      });
+
+      await dispatchMutation('set_project_member_role', {
+        project_id: projectId,
+        profile_id: profileId,
+        role,
+      });
+    },
+    [updateSnapshot, dispatchMutation]
   );
 
   return {
@@ -1876,6 +2002,8 @@ export function useVantageStore() {
     session,
     currentUser,
     isAdmin,
+    isSteward,
+    canModerate,
     isOnline,
     isSyncing,
     syncing: isSyncing,
@@ -1909,6 +2037,8 @@ export function useVantageStore() {
     toggleMessageReaction,
     markRoomRead,
     setMemberStatus,
+    setMemberRole,
+    setProjectMemberRole,
     flushOutbox,
   };
 }

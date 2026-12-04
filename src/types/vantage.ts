@@ -2,6 +2,18 @@ export type ThemeMode = 'sumi' | 'portal';
 
 export type MemberStatus = 'pending' | 'approved' | 'rejected' | 'removed';
 
+export type GlobalRole = 'founder' | 'steward' | 'builder';
+
+export type ProjectMemberRole = 'project_lead' | 'builder' | 'viewer';
+
+export interface ProjectMember {
+  id: string;
+  project_id: string;
+  profile_id: string;
+  role: ProjectMemberRole;
+  joined_at: string;
+}
+
 export type ConnectionState =
   | 'live'
   | 'reconnecting'
@@ -49,6 +61,7 @@ export interface Profile {
   past_projects: PastProjectEntry[];
   status: MemberStatus;
   is_admin: boolean;
+  global_role?: GlobalRole;
   impact_score: number;
   updated_at: string;
   created_at: string;
@@ -242,7 +255,13 @@ export interface OutboxPayloadMap {
     user_id: string;
     reactions: Record<string, string[]>;
   };
-  admin_member_status: { id: string; status: MemberStatus };
+  admin_member_status: { id: string; status: MemberStatus; reason?: string };
+  admin_member_role: { id: string; global_role: GlobalRole; reason?: string };
+  set_project_member_role: {
+    project_id: string;
+    profile_id: string;
+    role: ProjectMemberRole;
+  };
   admin_override_contribution: { override: ContributionOverride };
 }
 

@@ -1,4 +1,10 @@
-import type { ConflictRecord, MemberStatus, OutboxMutation } from '../types/vantage';
+import type {
+  ConflictRecord,
+  GlobalRole,
+  MemberStatus,
+  OutboxMutation,
+  ProjectMember,
+} from '../types/vantage';
 
 const TRANSIENT_PATTERNS = [
   /network/i,
@@ -65,11 +71,36 @@ export function detectServerConflict(params: {
 export function canAccessResource(
   actorStatus: MemberStatus | undefined,
   isAdmin: boolean,
-  requiredRole: 'approved' | 'admin'
+  requiredRole: 'approved' | 'steward' | 'admin',
+  globalRole?: GlobalRole
 ): boolean {
-  if (isAdmin) return true;
+  if (isAdmin || globalRole === 'founder') return true;
+  if (actorStatus !== 'approved') return false;
   if (requiredRole === 'admin') return false;
-  return actorStatus === 'approved';
+  if (requiredRole === 'steward') return globalRole === 'steward';
+  return true;
+}
+
+export function canManageProject(
+  actorId: string | undefined,
+  isFounder: boolean,
+  projectId: string,
+  projectMembers: ProjectMember[]
+): boolean {
+  if (isFounder) return true;
+  if (!actorId) return false;
+  return projectMembers.some(
+    (pm) =>
+      pm.project_id === projectId &&
+      pm.profile_id === actorId &&
+      pm.role === 'project_lead'
+  );
+}
+
+export function getRoleDisplayLabel(role?: GlobalRole, isAdmin?: boolean): string {
+  if (isAdmin || role === 'founder') return 'Founder';
+  if (role === 'steward') return 'Steward';
+  return 'Builder';
 }
 
 export function deduplicateById<T extends { id: string }>(items: T[]): T[] {

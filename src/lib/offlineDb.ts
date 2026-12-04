@@ -7,6 +7,7 @@ import type {
   OutboxMutation,
   Profile,
   Project,
+  ProjectMember,
   ProjectTask,
 } from '../types/vantage';
 
@@ -16,6 +17,7 @@ const DB_VERSION = 3;
 export interface CachedSnapshot {
   profiles: Profile[];
   projects: Project[];
+  projectMembers?: ProjectMember[];
   tasks: ProjectTask[];
   overrides: ContributionOverride[];
   channels: IdeaChannel[];

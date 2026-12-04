@@ -19,6 +19,7 @@ import {
   calculateProjectContributions,
   calculateProjectProgress,
 } from '../lib/contribution';
+import { getRoleDisplayLabel } from '../lib/syncEngine';
 import { getAvatarStyle, VANTAGE_AVATARS } from '../utils/avatars';
 import type {
   AvailabilityStatus,
@@ -274,11 +275,9 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
               <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight">
                 {profile.full_name}
               </h1>
-              {profile.is_admin && (
-                <span className="rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--accent-bright)]">
-                  Sole Admin
-                </span>
-              )}
+              <span className="rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--accent-bright)]">
+                {getRoleDisplayLabel(profile.global_role, profile.is_admin)}
+              </span>
               {savedFlash && (
                 <span
                   className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg-elevated)] px-2.5 py-0.5 text-[11px] font-semibold"

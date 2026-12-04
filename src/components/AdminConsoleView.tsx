@@ -1,14 +1,21 @@
 import React, { useMemo, useState } from 'react';
 import { Check, Loader2, Search, ShieldCheck, Trash2, UserCheck, UserX } from 'lucide-react';
+import { getRoleDisplayLabel } from '../lib/syncEngine';
 import { ConfirmDialog } from './ui/ConfirmDialog';
-import type { MemberStatus, Profile } from '../types/vantage';
+import type { GlobalRole, MemberStatus, Profile } from '../types/vantage';
 
 interface AdminConsoleViewProps {
   profiles: Profile[];
   adminEmail: string;
+  isFounder: boolean;
   onSetMemberStatus: (
     memberId: string,
     status: MemberStatus,
+    reason?: string
+  ) => Promise<void>;
+  onSetMemberRole?: (
+    memberId: string,
+    role: GlobalRole,
     reason?: string
   ) => Promise<void>;
   onNotify?: (kind: 'success' | 'error' | 'info', message: string) => void;
@@ -17,7 +24,9 @@ interface AdminConsoleViewProps {
 export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
   profiles,
   adminEmail,
+  isFounder,
   onSetMemberStatus,
+  onSetMemberRole,
   onNotify,
 }) => {
   const [query, setQuery] = useState('');
@@ -25,6 +34,10 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
   const [dialogTarget, setDialogTarget] = useState<{
     member: Profile;
     nextStatus: 'removed' | 'rejected';
+  } | null>(null);
+  const [roleTarget, setRoleTarget] = useState<{
+    member: Profile;
+    nextRole: GlobalRole;
   } | null>(null);
 
   const q = query.trim().toLowerCase();
@@ -160,18 +173,44 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
               className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-elevated)] px-4 py-3"
             >
               <div>
-                <p className="text-sm font-semibold">{m.full_name}</p>
+                <div className="flex items-center gap-2">
+                  <p className="text-sm font-semibold">{m.full_name}</p>
+                  <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent-bright)]">
+                    {getRoleDisplayLabel(m.global_role, m.is_admin)}
+                  </span>
+                </div>
                 <p className="text-xs text-[var(--text-muted)]">
                   {m.email} · {m.role_title}
                 </p>
               </div>
-              <button
-                disabled={busyId === m.id}
-                onClick={() => setDialogTarget({ member: m, nextStatus: 'removed' })}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/35 px-3 py-1.5 text-xs font-semibold text-rose-500 hover:bg-rose-500/10 disabled:opacity-60"
-              >
-                <Trash2 className="h-3.5 w-3.5" /> Remove
-              </button>
+              <div className="flex items-center gap-2">
+                {isFounder && onSetMemberRole && (
+                  <select
+                    aria-label={`Role for ${m.full_name}`}
+                    value={m.global_role ?? 'builder'}
+                    disabled={busyId === m.id}
+                    onChange={(e) => {
+                      const nextRole = e.target.value as GlobalRole;
+                      if (nextRole !== (m.global_role ?? 'builder')) {
+                        setRoleTarget({ member: m, nextRole });
+                      }
+                    }}
+                    className="rounded-xl border border-[var(--border)] bg-[var(--bg-base)] px-2.5 py-1.5 text-xs font-semibold outline-none"
+                  >
+                    <option value="builder">Builder</option>
+                    <option value="steward">Steward</option>
+                  </select>
+                )}
+                {isFounder && (
+                  <button
+                    disabled={busyId === m.id}
+                    onClick={() => setDialogTarget({ member: m, nextStatus: 'removed' })}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/35 px-3 py-1.5 text-xs font-semibold text-rose-500 hover:bg-rose-500/10 disabled:opacity-60"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> Remove
+                  </button>
+                )}
+              </div>
             </div>
           ))}
         </div>
@@ -252,6 +291,44 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
             dialogTarget.nextStatus === 'rejected'
               ? `Rejected ${dialogTarget.member.full_name}.`
               : `Removed ${dialogTarget.member.full_name} from Vantage11.`
+          );
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(roleTarget)}
+        title={`Change role to ${roleTarget?.nextRole === 'steward' ? 'Steward' : 'Builder'}?`}
+        description="Updates community permissions immediately and writes an immutable audit log."
+        confirmLabel="Update role"
+        variant="primary"
+        subject={
+          roleTarget
+            ? {
+                name: roleTarget.member.full_name,
+                subtitle: `${roleTarget.member.email} · Current: ${getRoleDisplayLabel(roleTarget.member.global_role)}`,
+                avatarUrl: roleTarget.member.avatar_url,
+              }
+            : undefined
+        }
+        consequences={
+          roleTarget?.nextRole === 'steward'
+            ? [
+                'Stewards can approve/reject pending requests and verify completed project tasks.',
+                'Cannot remove the Founder, change global roles, or view security audit logs.',
+              ]
+            : [
+                'Returns member to standard Builder permissions (create projects, chat, pitch ideas, complete tasks).',
+              ]
+        }
+        showReasonField
+        reasonLabel="Audit reason (optional)"
+        onClose={() => setRoleTarget(null)}
+        onConfirm={async (reason) => {
+          if (!roleTarget || !onSetMemberRole) return;
+          await onSetMemberRole(roleTarget.member.id, roleTarget.nextRole, reason);
+          onNotify?.(
+            'success',
+            `Updated ${roleTarget.member.full_name} to ${getRoleDisplayLabel(roleTarget.nextRole)}.`
           );
         }}
       />
