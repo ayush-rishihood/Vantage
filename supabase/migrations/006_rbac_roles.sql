@@ -311,4 +311,9 @@ begin
 end;
 $$;
 
-alter publication supabase_realtime add table public.project_members;
+do $$
+begin
+  alter publication supabase_realtime add table public.project_members;
+exception when duplicate_object then
+  null;
+end $$;
