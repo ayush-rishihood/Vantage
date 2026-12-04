@@ -32,6 +32,7 @@ import type {
   PastProjectEntry,
   Profile,
   Project,
+  ProjectMember,
   ProjectTask,
   SkillLevel,
 } from '../types/vantage';
@@ -40,6 +41,7 @@ interface MyProfileViewProps {
   profile: Profile;
   profiles: Profile[];
   projects: Project[];
+  projectMembers?: ProjectMember[];
   tasks: ProjectTask[];
   overrides: ContributionOverride[];
   channels: IdeaChannel[];
@@ -71,6 +73,7 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
   profile,
   profiles,
   projects,
+  projectMembers = [],
   tasks,
   overrides,
   channels,
@@ -127,18 +130,22 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
     setPastProjects(profile.past_projects ?? []);
   }, [profile]);
 
-  // Projects where member is lead, creator, or has assigned tasks
+  // Projects where member is lead, creator, team member, or has assigned tasks
   const myProjects = useMemo(() => {
     const taskProjIds = new Set(
       tasks.filter((t) => t.assigned_to === profile.id).map((t) => t.project_id)
+    );
+    const memberProjIds = new Set(
+      projectMembers.filter((pm) => pm.profile_id === profile.id).map((pm) => pm.project_id)
     );
     return projects.filter(
       (p) =>
         p.lead_id === profile.id ||
         p.created_by === profile.id ||
-        taskProjIds.has(p.id)
+        taskProjIds.has(p.id) ||
+        memberProjIds.has(p.id)
     );
-  }, [projects, tasks, profile.id]);
+  }, [projects, projectMembers, tasks, profile.id]);
 
   // Channel unread summaries for quick outward jump
   const channelPreviews = useMemo(() => {
@@ -504,6 +511,17 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
                     proj.id
                   );
                   const myShare = contribs.find((c) => c.userId === profile.id)?.finalPct ?? 0;
+                  const membership = projectMembers.find(
+                    (pm) => pm.project_id === proj.id && pm.profile_id === profile.id
+                  );
+                  const roleLabel =
+                    membership?.role === 'project_lead' || proj.lead_id === profile.id
+                      ? 'Project Lead'
+                      : membership?.role === 'viewer'
+                        ? 'Viewer'
+                        : membership
+                          ? 'Team Member'
+                          : 'Contributor';
                   return (
                     <button
                       key={proj.id}
@@ -520,7 +538,7 @@ export const MyProfileView: React.FC<MyProfileViewProps> = ({
                         {proj.tagline}
                       </p>
                       <div className="flex items-center justify-between text-[11px] font-medium text-[var(--text-secondary)]">
-                        <span>Your share: {myShare}%</span>
+                        <span>{roleLabel} · {myShare}%</span>
                         <span className="uppercase">{proj.status.replace('_', ' ')}</span>
                       </div>
                     </button>

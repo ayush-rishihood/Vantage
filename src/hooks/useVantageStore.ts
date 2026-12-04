@@ -327,6 +327,64 @@ function applyOutboxOverlay(base: CachedSnapshot, outbox: OutboxMutation[]): Cac
         next = { ...next, projectMembers: updatedList };
         break;
       }
+      case 'remove_project_member': {
+        next = {
+          ...next,
+          projectMembers: (next.projectMembers ?? []).filter(
+            (pm) =>
+              !(
+                pm.project_id === mut.payload.project_id &&
+                pm.profile_id === mut.payload.profile_id
+              )
+          ),
+        };
+        break;
+      }
+      case 'request_project_join': {
+        const req = mut.payload.request;
+        next = {
+          ...next,
+          projectJoinRequests: [
+            req,
+            ...(next.projectJoinRequests ?? []).filter(
+              (r) => !(r.project_id === req.project_id && r.profile_id === req.profile_id)
+            ),
+          ],
+        };
+        break;
+      }
+      case 'review_project_join': {
+        const target = (next.projectJoinRequests ?? []).find(
+          (r) => r.id === mut.payload.request_id
+        );
+        next = {
+          ...next,
+          projectJoinRequests: (next.projectJoinRequests ?? []).map((r) =>
+            r.id === mut.payload.request_id ? { ...r, status: mut.payload.decision } : r
+          ),
+        };
+        if (target && mut.payload.decision === 'approved') {
+          const exists = (next.projectMembers ?? []).some(
+            (pm) => pm.project_id === target.project_id && pm.profile_id === target.profile_id
+          );
+          if (!exists) {
+            next = {
+              ...next,
+              projectMembers: [
+                ...(next.projectMembers ?? []),
+                {
+                  id: `pm-${target.project_id}-${target.profile_id}`,
+                  project_id: target.project_id,
+                  profile_id: target.profile_id,
+                  role: 'builder',
+                  joined_at: mut.created_at,
+                },
+              ],
+            };
+          }
+        }
+        break;
+      }
       case 'admin_override_contribution': {
         next = {
           ...next,
@@ -835,6 +893,7 @@ export function useVantageStore() {
       const errors = [
         profilesRes.error,
         projectsRes.error,
+        projectMembersRes.error,
         tasksRes.error,
         overridesRes.error,
         channelsRes.error,

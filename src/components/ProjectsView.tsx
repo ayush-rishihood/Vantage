@@ -180,6 +180,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   const [pRepo, setPRepo] = useState('');
   const [pStack, setPStack] = useState('TypeScript, React, Supabase');
   const [pIsPublic, setPIsPublic] = useState(true);
+  const [pLeadId, setPLeadId] = useState('');
 
   // Edit / Delete project (Founder/Admin only)
   const [editingProject, setEditingProject] = useState<Project | null>(null);
@@ -266,7 +267,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   const handleCreateProject = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!pTitle.trim()) return;
-    await onCreateProject({
+    const created = (await onCreateProject({
       title: pTitle.trim(),
       tagline: pTagline.trim(),
       description: pDesc.trim(),
@@ -277,13 +278,17 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
         .split(',')
         .map((s) => s.trim())
         .filter(Boolean),
-    });
+    })) as Project | null | undefined;
+    if (created?.id && pLeadId && onSetProjectMemberRole) {
+      await onSetProjectMemberRole(created.id, pLeadId, 'project_lead');
+    }
     setPTitle('');
     setPTagline('');
     setPDesc('');
     setPLive('');
     setPRepo('');
     setPIsPublic(true);
+    setPLeadId('');
     setShowNewProject(false);
   };
 
@@ -1163,6 +1168,20 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
               <option value="open">Open Project — all approved members can participate</option>
               <option value="closed">Closed Project — Admin or Project Lead approval required</option>
             </select>
+            {isAdmin && onSetProjectMemberRole && (
+              <select
+                value={pLeadId}
+                onChange={(e) => setPLeadId(e.target.value)}
+                className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3.5 py-2.5 text-xs"
+              >
+                <option value="">Assign Project Lead (optional)</option>
+                {approvedMembers.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.full_name} ({m.role_title})
+                  </option>
+                ))}
+              </select>
+            )}
             <div className="grid grid-cols-2 gap-3">
               <input
                 value={pLive}

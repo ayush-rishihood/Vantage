@@ -190,6 +190,7 @@ export function App() {
               profile={currentUser}
               profiles={snapshot.profiles}
               projects={snapshot.projects}
+              projectMembers={snapshot.projectMembers ?? []}
               tasks={snapshot.tasks}
               overrides={snapshot.overrides}
               channels={snapshot.channels}
