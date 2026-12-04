@@ -275,6 +275,7 @@ export interface OutboxPayloadMap {
   delete_project: { id: string };
   update_project_status: { id: string; status: ProjectStatus; updated_at: string };
   create_idea: { idea: Idea };
+  delete_idea: { id: string };
   toggle_upvote: { id: string; upvotes: string[] };
   promote_idea: { id: string; promoted_project_id: string };
   create_channel: { channel: IdeaChannel };

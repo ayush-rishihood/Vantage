@@ -543,6 +543,9 @@ async function executeRemoteMutation(mut: OutboxMutation): Promise<RemoteMutatio
           .update({ status: 'promoted', promoted_project_id: mut.payload.promoted_project_id })
           .eq('id', mut.payload.id);
       }
+      case 'delete_idea': {
+        return client.from('ideas').delete().eq('id', mut.payload.id);
+      }
       case 'create_channel': {
         const ch = mut.payload.channel;
         const primaryPayload: Record<string, unknown> = {
@@ -1896,6 +1899,22 @@ export function useVantageStore() {
     [updateSnapshot, dispatchMutation]
   );
 
+  const deleteIdea = useCallback(
+    async (ideaId: string): Promise<boolean> => {
+      if (!isAdmin) return false;
+      if (!snapshotRef.current.ideas.some((i) => i.id === ideaId)) return false;
+
+      updateSnapshot((prev) => ({
+        ...prev,
+        ideas: prev.ideas.filter((i) => i.id !== ideaId),
+      }));
+
+      await dispatchMutation('delete_idea', { id: ideaId });
+      return true;
+    },
+    [isAdmin, updateSnapshot, dispatchMutation]
+  );
+
   const promoteIdeaToProject = useCallback(
     async (idea: Idea) => {
       const proj = await createProject({
@@ -2344,6 +2363,7 @@ export function useVantageStore() {
     deleteProjectTask,
     setContributionOverride,
     createIdea,
+    deleteIdea,
     toggleIdeaUpvote,
     promoteIdeaToProject,
     createChannel,

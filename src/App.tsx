@@ -66,6 +66,7 @@ export function App() {
     verifyProjectTask,
     setContributionOverride,
     createIdea,
+    deleteIdea,
     toggleIdeaUpvote,
     promoteIdeaToProject,
     createChannel,
@@ -253,6 +254,7 @@ export function App() {
               onVerifyTask={verifyProjectTask}
               onSetOverride={setContributionOverride}
               onCreateIdea={createIdea}
+              onDeleteIdea={deleteIdea}
               onToggleUpvote={toggleIdeaUpvote}
               onPromoteIdea={promoteIdeaToProject}
               onDiscussIdeaInChat={(idea) => {

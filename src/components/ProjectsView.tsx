@@ -112,6 +112,7 @@ interface ProjectsViewProps {
     solution: string;
     tech_stack: string[];
   }) => Promise<unknown>;
+  onDeleteIdea?: (ideaId: string) => Promise<boolean>;
   onToggleUpvote: (ideaId: string) => Promise<void>;
   onPromoteIdea: (idea: Idea) => Promise<unknown>;
   onDiscussIdeaInChat: (idea: Idea) => void;
@@ -155,6 +156,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   onVerifyTask,
   onSetOverride,
   onCreateIdea,
+  onDeleteIdea,
   onToggleUpvote,
   onPromoteIdea,
   onDiscussIdeaInChat,
@@ -190,6 +192,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   const [eRepo, setERepo] = useState('');
   const [eStack, setEStack] = useState('');
   const [deletingProject, setDeletingProject] = useState<Project | null>(null);
+  const [deletingIdea, setDeletingIdea] = useState<Idea | null>(null);
 
   // Project team & join requests
   const [joinNote, setJoinNote] = useState('');
@@ -1087,21 +1090,34 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                     </span>
                   )}
 
-                  {idea.status === 'promoted' ? (
-                    <span
-                      className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[10px] font-bold"
-                      style={{ color: 'var(--success)' }}
-                    >
-                      <Sparkles className="h-3 w-3" /> Promoted
-                    </span>
-                  ) : (
-                    <button
-                      onClick={() => onPromoteIdea(idea)}
-                      className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-strong)] px-3 py-1.5 text-[11px] font-semibold text-[var(--accent-bright)] hover:bg-[var(--accent-soft)]"
-                    >
-                      <Rocket className="h-3 w-3" /> Promote to Project
-                    </button>
-                  )}
+                  <div className="flex items-center gap-2">
+                    {idea.status === 'promoted' ? (
+                      <span
+                        className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[10px] font-bold"
+                        style={{ color: 'var(--success)' }}
+                      >
+                        <Sparkles className="h-3 w-3" /> Promoted
+                      </span>
+                    ) : (
+                      <button
+                        onClick={() => onPromoteIdea(idea)}
+                        className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-strong)] px-3 py-1.5 text-[11px] font-semibold text-[var(--accent-bright)] hover:bg-[var(--accent-soft)]"
+                      >
+                        <Rocket className="h-3 w-3" /> Promote to Project
+                      </button>
+                    )}
+                    {isAdmin && onDeleteIdea && (
+                      <button
+                        type="button"
+                        onClick={() => setDeletingIdea(idea)}
+                        title="Remove pitched idea"
+                        aria-label={`Remove idea ${idea.title}`}
+                        className="inline-flex items-center gap-1 rounded-xl border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-rose-400 hover:bg-rose-500/20"
+                      >
+                        <Trash2 className="h-3 w-3" /> Remove
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             );
@@ -1506,6 +1522,37 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
           }
         }}
         onClose={() => setDeletingProject(null)}
+      />
+
+      {/* Delete Pitched Idea Confirmation (Founder/Admin only) */}
+      <ConfirmDialog
+        open={Boolean(isAdmin && deletingIdea)}
+        title="Remove pitched idea"
+        description={
+          deletingIdea
+            ? `Permanently remove "${deletingIdea.title}" from Idea Pitches?`
+            : ''
+        }
+        confirmLabel="Remove idea"
+        variant="danger"
+        subject={
+          deletingIdea
+            ? {
+                name: deletingIdea.title,
+                subtitle: deletingIdea.problem || 'Community pitch',
+              }
+            : undefined
+        }
+        consequences={[
+          'This idea pitch and its upvote count will be permanently removed.',
+          'Only the Founder / Admin can remove pitched ideas.',
+        ]}
+        onConfirm={async () => {
+          if (!deletingIdea || !onDeleteIdea) return;
+          const ok = await onDeleteIdea(deletingIdea.id);
+          if (ok) setDeletingIdea(null);
+        }}
+        onClose={() => setDeletingIdea(null)}
       />
     </div>
   );
