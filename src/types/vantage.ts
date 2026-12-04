@@ -252,7 +252,12 @@ export interface SendChatMessageFn {
 
 export interface OutboxPayloadMap {
   upsert_profile: { id: string; updates: Partial<Profile> };
-  toggle_task: { id: string; is_done: boolean; completed_at: string | null };
+  toggle_task: {
+    id: string;
+    is_done: boolean;
+    completed_at: string | null;
+    assigned_to?: string | null;
+  };
   create_task: { task: ProjectTask };
   verify_task: { id: string; verified_by_admin: boolean };
   update_project_task: { id: string; updates: ProjectTaskUpdate };

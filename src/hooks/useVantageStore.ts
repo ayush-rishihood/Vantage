@@ -157,7 +157,14 @@ function applyOutboxOverlay(base: CachedSnapshot, outbox: OutboxMutation[]): Cac
           ...next,
           tasks: next.tasks.map((t) =>
             t.id === mut.payload.id
-              ? { ...t, is_done: mut.payload.is_done, completed_at: mut.payload.completed_at }
+              ? {
+                  ...t,
+                  is_done: mut.payload.is_done,
+                  completed_at: mut.payload.completed_at,
+                  ...(mut.payload.assigned_to !== undefined
+                    ? { assigned_to: mut.payload.assigned_to }
+                    : {}),
+                }
               : t
           ),
         };
@@ -579,7 +586,13 @@ async function executeRemoteMutation(mut: OutboxMutation): Promise<RemoteMutatio
       case 'toggle_task': {
         return client
           .from('project_tasks')
-          .update({ is_done: mut.payload.is_done, completed_at: mut.payload.completed_at })
+          .update({
+            is_done: mut.payload.is_done,
+            completed_at: mut.payload.completed_at,
+            ...(mut.payload.assigned_to !== undefined
+              ? { assigned_to: mut.payload.assigned_to }
+              : {}),
+          })
           .eq('id', mut.payload.id);
       }
       case 'create_task': {
@@ -1905,16 +1918,25 @@ export function useVantageStore() {
     async (taskId: string) => {
       const target = snapshotRef.current.tasks.find((t) => t.id === taskId);
       if (!target) return;
+      const uid = currentUserIdRef.current;
       const is_done = !target.is_done;
       const completed_at = is_done ? new Date().toISOString() : null;
+      const assigned_to =
+        is_done && !target.assigned_to && uid ? uid : target.assigned_to;
+
       updateSnapshot((prev) => ({
         ...prev,
         tasks: prev.tasks.map((t) =>
-          t.id === taskId ? { ...t, is_done, completed_at } : t
+          t.id === taskId ? { ...t, is_done, completed_at, assigned_to } : t
         ),
       }));
 
-      await dispatchMutation('toggle_task', { id: taskId, is_done, completed_at });
+      await dispatchMutation('toggle_task', {
+        id: taskId,
+        is_done,
+        completed_at,
+        ...(is_done && !target.assigned_to && uid ? { assigned_to: uid } : {}),
+      });
     },
     [updateSnapshot, dispatchMutation]
   );

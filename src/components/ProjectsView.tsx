@@ -382,7 +382,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       title: tTitle.trim(),
       weight: tWeight,
       role_type: tRole,
-      assigned_to: tAssignee || approvedMembers[0]?.id || null,
+      assigned_to: tAssignee || null,
       is_launch_critical: tCritical,
     });
     setTTitle('');
