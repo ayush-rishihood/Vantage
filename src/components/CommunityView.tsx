@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { BookOpen, Flame, FolderGit2, Lightbulb, Search, Sparkles, Users } from 'lucide-react';
+import { getRoleDisplayLabel } from '../lib/syncEngine';
 import type { Idea, Profile, Project, ProjectTask } from '../types/vantage';
 
 interface CommunityViewProps {
@@ -45,7 +46,8 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
       if (!q) return true;
       const nameMatch =
         m.full_name.toLowerCase().includes(q) ||
-        m.role_title.toLowerCase().includes(q);
+        m.role_title.toLowerCase().includes(q) ||
+        getRoleDisplayLabel(m.global_role, m.is_admin).toLowerCase().includes(q);
       const expertMatch = m.expert_skills.some((s) => s.toLowerCase().includes(q));
       const learnMatch = m.learning_skills.some((s) => s.toLowerCase().includes(q));
       if (skillMode === 'expert') return nameMatch || expertMatch;
@@ -156,11 +158,24 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
             className="vantage-card rounded-3xl p-5 text-left space-y-3.5 hover:border-[var(--border-strong)] transition"
           >
             <div className="flex items-start justify-between gap-2">
-              <div>
-                <h3 className="font-display text-base font-bold">{member.full_name}</h3>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <h3 className="font-display text-base font-bold truncate">{member.full_name}</h3>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
+                      member.is_admin || member.global_role === 'founder'
+                        ? 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
+                        : member.global_role === 'steward'
+                          ? 'bg-indigo-500/15 text-indigo-400 border border-indigo-500/30'
+                          : 'bg-[var(--bg-elevated)] text-[var(--text-muted)] border border-[var(--border)]'
+                    }`}
+                  >
+                    {getRoleDisplayLabel(member.global_role, member.is_admin)}
+                  </span>
+                </div>
                 <p className="text-xs text-[var(--text-muted)]">{member.role_title}</p>
               </div>
-              <span className="rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--accent-bright)]">
+              <span className="rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--accent-bright)] shrink-0">
                 {member.availability}
               </span>
             </div>
