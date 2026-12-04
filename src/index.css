@@ -1,0 +1,118 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ============================================================================
+   DESIGN TOKENS — MOTION, SPACING, RADII & GLASS MATERIALS
+   ============================================================================ */
+:root {
+  --motion-fast: 180ms;
+  --motion-panel: 280ms;
+  --radius-card: 1.5rem;
+  --radius-control: 0.75rem;
+}
+
+/* ============================================================================
+   LIGHT THEME: GLACIER GLASS (Frozen Glass over Pale Blue Liquid)
+   ============================================================================ */
+:root,
+[data-theme='sumi'] {
+  --bg-base: #f6f9fe;
+  --bg-elevated: rgba(255, 255, 255, 0.9);
+  --bg-subtle: rgba(235, 243, 255, 0.85);
+  --bg-card: rgba(255, 255, 255, 0.84);
+  --bg-glass: rgba(255, 255, 255, 0.8);
+  --border: rgba(16, 42, 99, 0.11);
+  --border-strong: rgba(29, 78, 216, 0.3);
+  --specular: rgba(255, 255, 255, 0.92);
+  --refract: linear-gradient(135deg, rgba(255, 255, 255, 0.45) 0%, rgba(191, 219, 254, 0.14) 100%);
+  --text-primary: #0b1324;
+  --text-secondary: #334155;
+  --text-muted: #475569;
+  --accent: #102a63;
+  --accent-bright: #1d4ed8;
+  --accent-soft: rgba(37, 99, 235, 0.11);
+  --accent-fg: #ffffff;
+  --success: #0f766e;
+  --warning: #b45309;
+  --danger: #be123c;
+  --shadow-card:
+    0 14px 38px -16px rgba(15, 42, 94, 0.14),
+    0 2px 6px -1px rgba(15, 42, 94, 0.05),
+    inset 0 1px 0 var(--specular);
+}
+
+/* ============================================================================
+   DARK THEME: OBSIDIAN LAVA (Smoked Obsidian Glass over Magma Currents)
+   ============================================================================ */
+[data-theme='portal'] {
+  --bg-base: #05060b;
+  --bg-elevated: rgba(15, 19, 32, 0.9);
+  --bg-subtle: rgba(22, 28, 46, 0.86);
+  --bg-card: rgba(11, 14, 24, 0.84);
+  --bg-glass: rgba(11, 14, 24, 0.78);
+  --border: rgba(148, 163, 184, 0.16);
+  --border-strong: rgba(96, 165, 250, 0.42);
+  --specular: rgba(255, 255, 255, 0.08);
+  --refract: linear-gradient(135deg, rgba(96, 165, 250, 0.07) 0%, rgba(194, 65, 12, 0.05) 100%);
+  --text-primary: #f8fafc;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+  --accent: #4338ca;
+  --accent-bright: #93c5fd;
+  --accent-soft: rgba(96, 165, 250, 0.16);
+  --accent-fg: #ffffff;
+  --success: #34d399;
+  --warning: #fbbf24;
+  --danger: #fb7185;
+  --shadow-card:
+    0 22px 50px -16px rgba(0, 0, 0, 0.86),
+    0 2px 8px -1px rgba(0, 0, 0, 0.5),
+    inset 0 1px 0 var(--specular);
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--bg-base);
+    color: var(--text-primary);
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: clip;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible {
+    outline: 2px solid var(--accent-bright);
+    outline-offset: 2px;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+  }
+}
+
+.vantage-card {
+  background-color: var(--bg-card);
+  background-image: var(--refract);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-card);
+  backdrop-filter: blur(18px) saturate(165%);
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
+}
+
+.vantage-glass {
+  background-color: var(--bg-glass);
+  border: 1px solid var(--border);
+  box-shadow: inset 0 1px 0 var(--specular);
+  backdrop-filter: blur(20px) saturate(170%);
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
