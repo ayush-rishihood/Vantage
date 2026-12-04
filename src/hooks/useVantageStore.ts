@@ -14,6 +14,7 @@ import {
 } from '../lib/offlineDb';
 import { EMPTY_SNAPSHOT } from '../lib/seedData';
 import { ADMIN_EMAIL, isSupabaseConfigured, supabase } from '../lib/supabase';
+import { canManageChannels, getRemainingDailyChannels } from '../lib/syncEngine';
 import type {
   ChatMessage,
   ContributionOverride,
@@ -558,6 +559,19 @@ async function executeRemoteMutation(mut: OutboxMutation): Promise<RemoteMutatio
           return client.from('idea_channels').insert(fallbackPayload);
         }
         return res;
+      }
+      case 'update_channel': {
+        const { id, name, description } = mut.payload;
+        return client
+          .from('idea_channels')
+          .update({ name, description })
+          .eq('id', id);
+      }
+      case 'delete_channel': {
+        return client
+          .from('idea_channels')
+          .delete()
+          .eq('id', mut.payload.id);
       }
       case 'send_message': {
         const msg = mut.payload.message;
@@ -1731,6 +1745,13 @@ export function useVantageStore() {
       const trimmedName = input.name.trim();
       if (!uid || !trimmedName) return null;
 
+      const actor = snapshotRef.current.profiles.find((p) => p.id === uid) ?? null;
+      const quota = getRemainingDailyChannels(snapshotRef.current.channels, actor);
+      if (quota.remaining <= 0) {
+        setLastSyncError('Daily limit reached: Builders can create at most 2 channels per 24 hours.');
+        return null;
+      }
+
       const baseSlug =
         trimmedName
           .toLowerCase()
@@ -1761,6 +1782,50 @@ export function useVantageStore() {
 
       await dispatchMutation('create_channel', { channel });
       return channel;
+    },
+    [updateSnapshot, dispatchMutation]
+  );
+
+  const updateChannel = useCallback(
+    async (id: string, input: { name: string; description: string }): Promise<boolean> => {
+      const uid = currentUserIdRef.current;
+      const actor = snapshotRef.current.profiles.find((p) => p.id === uid) ?? null;
+      const trimmedName = input.name.trim();
+      if (!uid || !trimmedName || !canManageChannels(actor)) return false;
+
+      const trimmedDesc = input.description.trim();
+      updateSnapshot((prev) => ({
+        ...prev,
+        channels: prev.channels.map((ch) =>
+          ch.id === id ? { ...ch, name: trimmedName, description: trimmedDesc } : ch
+        ),
+      }));
+
+      await dispatchMutation('update_channel', {
+        id,
+        name: trimmedName,
+        description: trimmedDesc,
+      });
+      return true;
+    },
+    [updateSnapshot, dispatchMutation]
+  );
+
+  const deleteChannel = useCallback(
+    async (id: string): Promise<boolean> => {
+      const uid = currentUserIdRef.current;
+      const actor = snapshotRef.current.profiles.find((p) => p.id === uid) ?? null;
+      if (!uid || !canManageChannels(actor)) return false;
+
+      updateSnapshot((prev) => ({
+        ...prev,
+        channels: prev.channels.filter((ch) => ch.id !== id),
+        messages: prev.messages.filter((m) => m.channel_id !== id),
+        ideas: prev.ideas.filter((i) => i.channel_id !== id),
+      }));
+
+      await dispatchMutation('delete_channel', { id });
+      return true;
     },
     [updateSnapshot, dispatchMutation]
   );
@@ -2008,6 +2073,8 @@ export function useVantageStore() {
     toggleIdeaUpvote,
     promoteIdeaToProject,
     createChannel,
+    updateChannel,
+    deleteChannel,
     sendChatMessage,
     toggleMessageReaction,
     markRoomRead,

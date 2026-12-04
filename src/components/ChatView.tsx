@@ -4,14 +4,18 @@ import {
   ArrowLeft,
   Hash,
   MessageSquarePlus,
+  Pencil,
   Plus,
   Reply,
   Search,
   Send,
   SmilePlus,
+  Trash2,
   Users,
   X,
 } from 'lucide-react';
+import { canManageChannels, getRemainingDailyChannels } from '../lib/syncEngine';
+import { ConfirmDialog } from './ui/ConfirmDialog';
 import type {
   ChatMessage,
   ChatRoomTarget,
@@ -35,6 +39,8 @@ interface ChatViewProps {
   onSendMessage: SendChatMessageFn;
   onToggleReaction: (messageId: string, emoji: string) => Promise<void>;
   onCreateChannel: (name: string, description: string) => Promise<IdeaChannel | null>;
+  onUpdateChannel?: (id: string, input: { name: string; description: string }) => Promise<boolean>;
+  onDeleteChannel?: (id: string) => Promise<boolean>;
   onInspectMember: (member: Profile) => void;
   onJumpToIdea?: (ideaId: string) => void;
 }
@@ -78,6 +84,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
   onSendMessage,
   onToggleReaction,
   onCreateChannel,
+  onUpdateChannel,
+  onDeleteChannel,
   onInspectMember,
   onJumpToIdea,
 }) => {
@@ -90,9 +98,19 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [showNewChannel, setShowNewChannel] = useState(false);
   const [newChName, setNewChName] = useState('');
   const [newChDesc, setNewChDesc] = useState('');
+  const [editingChannel, setEditingChannel] = useState<IdeaChannel | null>(null);
+  const [editChName, setEditChName] = useState('');
+  const [editChDesc, setEditChDesc] = useState('');
+  const [deletingChannel, setDeletingChannel] = useState<IdeaChannel | null>(null);
   const [showNewDm, setShowNewDm] = useState(false);
   const [isNearBottom, setIsNearBottom] = useState(true);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
+
+  const canManage = useMemo(() => canManageChannels(currentUser), [currentUser]);
+  const channelQuota = useMemo(
+    () => getRemainingDailyChannels(channels, currentUser),
+    [channels, currentUser]
+  );
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
@@ -278,18 +296,31 @@ export const ChatView: React.FC<ChatViewProps> = ({
               onSubmit={handleCreateChannel}
               className="rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-2.5 space-y-2"
             >
+              {channelQuota.limit !== null && (
+                <p
+                  className={`text-[10px] font-semibold ${
+                    channelQuota.remaining === 0 ? 'text-rose-400' : 'text-[var(--text-muted)]'
+                  }`}
+                >
+                  {channelQuota.remaining === 0
+                    ? 'Daily limit reached: Builders can create 2 channels per 24h.'
+                    : `${channelQuota.remaining} of ${channelQuota.limit} channels remaining today`}
+                </p>
+              )}
               <input
                 required
+                disabled={channelQuota.remaining <= 0}
                 value={newChName}
                 onChange={(e) => setNewChName(e.target.value)}
                 placeholder="Channel name (e.g. rust-club)"
-                className="w-full rounded-lg border border-[var(--border)] bg-transparent px-2.5 py-1.5 text-xs outline-none"
+                className="w-full rounded-lg border border-[var(--border)] bg-transparent px-2.5 py-1.5 text-xs outline-none disabled:opacity-50"
               />
               <input
+                disabled={channelQuota.remaining <= 0}
                 value={newChDesc}
                 onChange={(e) => setNewChDesc(e.target.value)}
                 placeholder="Topic description"
-                className="w-full rounded-lg border border-[var(--border)] bg-transparent px-2.5 py-1.5 text-xs outline-none"
+                className="w-full rounded-lg border border-[var(--border)] bg-transparent px-2.5 py-1.5 text-xs outline-none disabled:opacity-50"
               />
               <div className="flex justify-end gap-1.5">
                 <button
@@ -301,7 +332,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="rounded-lg bg-[var(--accent)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-fg)]"
+                  disabled={channelQuota.remaining <= 0 || !newChName.trim()}
+                  className="rounded-lg bg-[var(--accent)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-fg)] disabled:opacity-40"
                 >
                   Create
                 </button>
@@ -443,16 +475,88 @@ export const ChatView: React.FC<ChatViewProps> = ({
             </div>
           </div>
 
-          <div className="hidden sm:flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-2.5 py-1.5 w-44">
-            <Search className="h-3 w-3 text-[var(--text-muted)]" />
-            <input
-              value={msgSearch}
-              onChange={(e) => setMsgSearch(e.target.value)}
-              placeholder="Find in thread..."
-              className="w-full bg-transparent text-[11px] outline-none"
-            />
+          <div className="flex items-center gap-2 shrink-0">
+            {activeChannel && canManage && onUpdateChannel && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingChannel(activeChannel);
+                  setEditChName(activeChannel.name);
+                  setEditChDesc(activeChannel.description || '');
+                }}
+                title="Edit channel"
+                aria-label="Edit channel"
+                className="rounded-lg p-1.5 text-[var(--text-secondary)] hover:bg-[var(--accent-soft)]"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+              </button>
+            )}
+            {activeChannel && canManage && onDeleteChannel && channels.length > 1 && (
+              <button
+                type="button"
+                onClick={() => setDeletingChannel(activeChannel)}
+                title="Remove channel"
+                aria-label="Remove channel"
+                className="rounded-lg p-1.5 text-rose-400 hover:bg-rose-500/10"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            )}
+            <div className="hidden sm:flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-2.5 py-1.5 w-44">
+              <Search className="h-3 w-3 text-[var(--text-muted)]" />
+              <input
+                value={msgSearch}
+                onChange={(e) => setMsgSearch(e.target.value)}
+                placeholder="Find in thread..."
+                className="w-full bg-transparent text-[11px] outline-none"
+              />
+            </div>
           </div>
         </div>
+
+        {editingChannel && activeChannel?.id === editingChannel.id && onUpdateChannel && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!editChName.trim()) return;
+              const ok = await onUpdateChannel(editingChannel.id, {
+                name: editChName.trim(),
+                description: editChDesc.trim(),
+              });
+              if (ok) setEditingChannel(null);
+            }}
+            className="border-b border-[var(--border)] bg-[var(--bg-elevated)] px-4 py-2.5 flex flex-wrap items-center gap-2"
+          >
+            <input
+              required
+              value={editChName}
+              onChange={(e) => setEditChName(e.target.value)}
+              placeholder="Channel name"
+              className="rounded-lg border border-[var(--border)] bg-transparent px-2.5 py-1 text-xs outline-none flex-1 min-w-[140px]"
+            />
+            <input
+              value={editChDesc}
+              onChange={(e) => setEditChDesc(e.target.value)}
+              placeholder="Topic description"
+              className="rounded-lg border border-[var(--border)] bg-transparent px-2.5 py-1 text-xs outline-none flex-[2] min-w-[180px]"
+            />
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setEditingChannel(null)}
+                className="rounded-lg px-2.5 py-1 text-xs text-[var(--text-muted)]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="rounded-lg bg-[var(--accent)] px-3 py-1 text-xs font-semibold text-[var(--accent-fg)]"
+              >
+                Save
+              </button>
+            </div>
+          </form>
+        )}
 
         {/* Message Stream */}
         <div
@@ -704,6 +808,43 @@ export const ChatView: React.FC<ChatViewProps> = ({
           </div>
         </div>
       </section>
+
+      <ConfirmDialog
+        open={Boolean(deletingChannel)}
+        title="Remove channel"
+        description={
+          deletingChannel
+            ? `Remove #${deletingChannel.name} from the community?`
+            : ''
+        }
+        confirmLabel="Remove channel"
+        variant="danger"
+        subject={
+          deletingChannel
+            ? {
+                name: `#${deletingChannel.name}`,
+                subtitle: deletingChannel.description || 'Community channel',
+              }
+            : undefined
+        }
+        consequences={[
+          'All messages and ideas inside this channel will be permanently removed.',
+          'Only Stewards and the Founder can remove channels.',
+        ]}
+        onConfirm={async () => {
+          if (!deletingChannel || !onDeleteChannel) return;
+          const targetId = deletingChannel.id;
+          const ok = await onDeleteChannel(targetId);
+          if (ok) {
+            setDeletingChannel(null);
+            const fallback = channels.find((c) => c.id !== targetId);
+            if (fallback) {
+              onSelectRoom({ kind: 'channel', channelId: fallback.id });
+            }
+          }
+        }}
+        onClose={() => setDeletingChannel(null)}
+      />
     </div>
   );
 };

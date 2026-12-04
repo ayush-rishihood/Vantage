@@ -62,6 +62,8 @@ export function App() {
     toggleIdeaUpvote,
     promoteIdeaToProject,
     createChannel,
+    updateChannel,
+    deleteChannel,
     sendChatMessage,
     toggleMessageReaction,
     markRoomRead,
@@ -207,6 +209,8 @@ export function App() {
               onCreateChannel={(name, description) =>
                 createChannel({ name, description })
               }
+              onUpdateChannel={updateChannel}
+              onDeleteChannel={deleteChannel}
               onInspectMember={setInspectedMember}
               onJumpToIdea={() => setActiveTab('projects')}
             />

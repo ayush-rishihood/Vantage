@@ -1,6 +1,7 @@
 import type {
   ConflictRecord,
   GlobalRole,
+  IdeaChannel,
   MemberStatus,
   OutboxMutation,
   ProjectMember,
@@ -101,6 +102,39 @@ export function getRoleDisplayLabel(role?: GlobalRole, isAdmin?: boolean): strin
   if (isAdmin || role === 'founder') return 'Founder';
   if (role === 'steward') return 'Steward';
   return 'Builder';
+}
+
+export const BUILDER_DAILY_CHANNEL_LIMIT = 2;
+
+export function canManageChannels(
+  actor?: { status?: MemberStatus; is_admin?: boolean; global_role?: GlobalRole } | null
+): boolean {
+  if (!actor) return false;
+  return canAccessResource(actor.status, Boolean(actor.is_admin), 'steward', actor.global_role);
+}
+
+export function getRemainingDailyChannels(
+  channels: Pick<IdeaChannel, 'created_by' | 'created_at'>[],
+  actor?: { id?: string; status?: MemberStatus; is_admin?: boolean; global_role?: GlobalRole } | null,
+  nowMs = Date.now()
+): { used: number; limit: number | null; remaining: number } {
+  if (!actor || actor.status !== 'approved') {
+    return { used: 0, limit: 0, remaining: 0 };
+  }
+  if (canManageChannels(actor)) {
+    return { used: 0, limit: null, remaining: Number.POSITIVE_INFINITY };
+  }
+  const cutoffMs = nowMs - 24 * 60 * 60 * 1000;
+  const used = channels.filter((ch) => {
+    if (!actor.id || ch.created_by !== actor.id) return false;
+    const createdMs = Date.parse(ch.created_at);
+    return Number.isFinite(createdMs) && createdMs >= cutoffMs;
+  }).length;
+  return {
+    used,
+    limit: BUILDER_DAILY_CHANNEL_LIMIT,
+    remaining: Math.max(0, BUILDER_DAILY_CHANNEL_LIMIT - used),
+  };
 }
 
 export function deduplicateById<T extends { id: string }>(items: T[]): T[] {

@@ -248,6 +248,8 @@ export interface OutboxPayloadMap {
   toggle_upvote: { id: string; upvotes: string[] };
   promote_idea: { id: string; promoted_project_id: string };
   create_channel: { channel: IdeaChannel };
+  update_channel: { id: string; name: string; description: string };
+  delete_channel: { id: string };
   send_message: { message: ChatMessage };
   toggle_reaction: {
     id: string;

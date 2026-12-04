@@ -5,11 +5,13 @@ import {
 } from '../lib/contribution';
 import {
   canAccessResource,
+  canManageChannels,
   canManageProject,
   classifySyncError,
   computeBackoffDelayMs,
   deduplicateById,
   detectServerConflict,
+  getRemainingDailyChannels,
   getRoleDisplayLabel,
 } from '../lib/syncEngine';
 import {
@@ -202,5 +204,44 @@ describe('Vantage11 Sync Engine & Security Boundaries', () => {
     const u1 = overridden.find((r) => r.userId === 'u1');
     expect(u1?.finalPct).toBe(50);
     expect(u1?.isOverridden).toBe(true);
+  });
+
+  it('allows stewards and founder to edit/remove channels and caps builders at 2 channels per 24h', () => {
+    expect(canManageChannels({ status: 'approved', is_admin: true, global_role: 'founder' })).toBe(true);
+    expect(canManageChannels({ status: 'approved', is_admin: false, global_role: 'steward' })).toBe(true);
+    expect(canManageChannels({ status: 'approved', is_admin: false, global_role: 'builder' })).toBe(false);
+    expect(canManageChannels({ status: 'pending', is_admin: false, global_role: 'steward' })).toBe(false);
+
+    const nowMs = Date.parse('2026-12-04T12:00:00.000Z');
+    const channels = [
+      { created_by: 'b1', created_at: '2026-12-04T10:00:00.000Z' },
+      { created_by: 'b1', created_at: '2026-12-04T11:30:00.000Z' },
+      { created_by: 'b1', created_at: '2026-12-02T10:00:00.000Z' }, // >24h old
+      { created_by: 'b2', created_at: '2026-12-04T11:00:00.000Z' },
+    ];
+
+    expect(
+      getRemainingDailyChannels(
+        channels,
+        { id: 'b1', status: 'approved', is_admin: false, global_role: 'builder' },
+        nowMs
+      )
+    ).toEqual({ used: 2, limit: 2, remaining: 0 });
+
+    expect(
+      getRemainingDailyChannels(
+        channels,
+        { id: 'b2', status: 'approved', is_admin: false, global_role: 'builder' },
+        nowMs
+      )
+    ).toEqual({ used: 1, limit: 2, remaining: 1 });
+
+    const stewardQuota = getRemainingDailyChannels(
+      channels,
+      { id: 's1', status: 'approved', is_admin: false, global_role: 'steward' },
+      nowMs
+    );
+    expect(stewardQuota.limit).toBeNull();
+    expect(stewardQuota.remaining).toBe(Number.POSITIVE_INFINITY);
   });
 });
